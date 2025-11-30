@@ -1,0 +1,412 @@
+"""SQLite database manager for the blockchain voting system."""
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Dict, Generator, Optional
+
+from .models import AuditLog, Candidate, ElectionState, User, utcnow
+
+_DEFAULT_DB_PATH = Path("database/voting_system.db")
+
+
+class DatabaseManager:
+    """Handles SQLite operations for user data persistence."""
+
+    def __init__(self, db_path: Path | str = _DEFAULT_DB_PATH) -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._initialize()
+
+    def _initialize(self) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    registration_id TEXT NOT NULL UNIQUE,
+                    full_name TEXT NOT NULL,
+                    aadhaar_number TEXT NOT NULL UNIQUE,
+                    epic_number TEXT NOT NULL UNIQUE,
+                    date_of_birth TEXT NOT NULL,
+                    address TEXT NOT NULL,
+                    mobile_number TEXT NOT NULL,
+                    email TEXT NOT NULL UNIQUE,
+                    password_hash TEXT NOT NULL,
+                    wallet_address TEXT NOT NULL UNIQUE,
+                    private_key_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS candidates (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    candidate_id TEXT NOT NULL UNIQUE,
+                    full_name TEXT NOT NULL,
+                    manifesto TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS election_state (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    status TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    actor TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    details TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+
+            state_row = conn.execute("SELECT id FROM election_state WHERE id = 1").fetchone()
+            if state_row is None:
+                conn.execute(
+                    "INSERT INTO election_state (id, status, updated_at) VALUES (1, ?, ?)",
+                    ("not_started", utcnow().isoformat()),
+                )
+
+    @contextmanager
+    def connection(self) -> Generator[sqlite3.Connection, None, None]:
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+            conn.commit()
+        finally:
+            conn.close()
+
+    def add_user(self, user: User) -> User:
+        timestamp = utcnow()
+        user.created_at = user.created_at or timestamp
+        user.updated_at = user.updated_at or timestamp
+        with self.connection() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO users (
+                    registration_id,
+                    full_name,
+                    aadhaar_number,
+                    epic_number,
+                    date_of_birth,
+                    address,
+                    mobile_number,
+                    email,
+                    password_hash,
+                    wallet_address,
+                    private_key_hash,
+                    created_at,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    user.registration_id,
+                    user.full_name,
+                    user.aadhaar_number,
+                    user.epic_number,
+                    user.date_of_birth.isoformat(),
+                    user.address,
+                    user.mobile_number,
+                    user.email,
+                    user.password_hash,
+                    user.wallet_address,
+                    user.private_key_hash,
+                    user.created_at.isoformat(),
+                    user.updated_at.isoformat(),
+                ),
+            )
+            user.id = cursor.lastrowid
+        return user
+
+    def _row_to_user(self, row: sqlite3.Row | None) -> Optional[User]:
+        if row is None:
+            return None
+        dob_str = row["date_of_birth"]
+        created_at = datetime.fromisoformat(row["created_at"])
+        updated_at = datetime.fromisoformat(row["updated_at"])
+        return User(
+            id=row["id"],
+            registration_id=row["registration_id"],
+            full_name=row["full_name"],
+            aadhaar_number=row["aadhaar_number"],
+            epic_number=row["epic_number"],
+            date_of_birth=date.fromisoformat(dob_str),
+            address=row["address"],
+            mobile_number=row["mobile_number"],
+            email=row["email"],
+            password_hash=row["password_hash"],
+            wallet_address=row["wallet_address"],
+            private_key_hash=row["private_key_hash"],
+            created_at=created_at,
+            updated_at=updated_at,
+        )
+
+    def get_user_by_registration_id(self, registration_id: str) -> Optional[User]:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE registration_id = ?", (registration_id,)
+            ).fetchone()
+        return self._row_to_user(row)
+
+    def get_user_by_field(self, field: str, value: str) -> Optional[User]:
+        allowed = {
+            "aadhaar_number",
+            "epic_number",
+            "email",
+            "wallet_address",
+            "registration_id",
+        }
+        if field not in allowed:
+            raise ValueError(f"Unsupported lookup field: {field}")
+        query = f"SELECT * FROM users WHERE {field} = ?"
+        with self.connection() as conn:
+            row = conn.execute(query, (value,)).fetchone()
+        return self._row_to_user(row)
+
+    def authenticate_user(self, registration_id: str, password: str, private_key: str) -> Optional[User]:
+        """Authenticate a user with registration ID, password, and private key hash."""
+        import hashlib
+        
+        user = self.get_user_by_registration_id(registration_id)
+        if not user:
+            return None
+        
+        # Verify password using the UserManager's password verification
+        from user_manager import _verify_password, _hash_private_key
+        
+        if not _verify_password(user.password_hash, password):
+            return None
+        
+        # Verify private key hash
+        if _hash_private_key(private_key) != user.private_key_hash:
+            return None
+        
+        return user
+
+    def get_user_by_aadhaar(self, aadhaar_number: str) -> Optional[User]:
+        """Get user by Aadhaar number."""
+        return self.get_user_by_field("aadhaar_number", aadhaar_number)
+    
+    def get_user_by_epic(self, epic_number: str) -> Optional[User]:
+        """Get user by EPIC number."""
+        return self.get_user_by_field("epic_number", epic_number)
+    
+    def get_user_by_email(self, email: str) -> Optional[User]:
+        """Get user by email."""
+        return self.get_user_by_field("email", email)
+
+    def update_user_timestamp(self, user_id: int) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                "UPDATE users SET updated_at = ? WHERE id = ?",
+                (utcnow().isoformat(), user_id),
+            )
+
+    # Candidate management -------------------------------------------------
+
+    def _row_to_candidate(self, row: sqlite3.Row | None) -> Optional[Candidate]:
+        if row is None:
+            return None
+        return Candidate(
+            id=row["id"],
+            candidate_id=row["candidate_id"],
+            full_name=row["full_name"],
+            manifesto=row["manifesto"],
+            created_at=datetime.fromisoformat(row["created_at"]),
+            updated_at=datetime.fromisoformat(row["updated_at"]),
+        )
+
+    def add_candidate(self, *, candidate_id: str, full_name: str, manifesto: str) -> Candidate:
+        now = utcnow()
+        with self.connection() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO candidates (candidate_id, full_name, manifesto, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (candidate_id, full_name, manifesto, now.isoformat(), now.isoformat()),
+            )
+            new_id = cursor.lastrowid
+            row = conn.execute("SELECT * FROM candidates WHERE id = ?", (new_id,)).fetchone()
+        candidate = self._row_to_candidate(row)
+        if candidate is None:
+            raise RuntimeError("Failed to insert candidate")
+        return candidate
+
+    def list_candidates(self) -> list[Candidate]:
+        with self.connection() as conn:
+            rows = conn.execute("SELECT * FROM candidates ORDER by created_at ASC").fetchall()
+        return [candidate for row in rows if (candidate := self._row_to_candidate(row)) is not None]
+
+    def get_candidate(self, candidate_id: str) -> Optional[Candidate]:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM candidates WHERE candidate_id = ?",
+                (candidate_id,),
+            ).fetchone()
+        return self._row_to_candidate(row)
+
+    def update_candidate(
+        self,
+        candidate_id: str,
+        *,
+        full_name: Optional[str] = None,
+        manifesto: Optional[str] = None,
+    ) -> Optional[Candidate]:
+        fields: list[str] = []
+        values: list[str] = []
+        if full_name is not None:
+            fields.append("full_name = ?")
+            values.append(full_name)
+        if manifesto is not None:
+            fields.append("manifesto = ?")
+            values.append(manifesto)
+        if not fields:
+            return self.get_candidate(candidate_id)
+        values.append(utcnow().isoformat())
+        values.append(candidate_id)
+
+        with self.connection() as conn:
+            conn.execute(
+                f"UPDATE candidates SET {', '.join(fields)}, updated_at = ? WHERE candidate_id = ?",
+                values,
+            )
+            row = conn.execute(
+                "SELECT * FROM candidates WHERE candidate_id = ?",
+                (candidate_id,),
+            ).fetchone()
+        return self._row_to_candidate(row)
+
+    def delete_candidate(self, candidate_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute("DELETE FROM candidates WHERE candidate_id = ?", (candidate_id,))
+
+    # Election state -------------------------------------------------------
+
+    def get_election_state(self) -> ElectionState:
+        with self.connection() as conn:
+            row = conn.execute("SELECT status, updated_at FROM election_state WHERE id = 1").fetchone()
+        if row is None:
+            # Should not happen, but provide a fallback to re-seed.
+            return ElectionState(status="not_started", updated_at=utcnow())
+        return ElectionState(status=row["status"], updated_at=datetime.fromisoformat(row["updated_at"]))
+
+    def set_election_state(self, status: str) -> ElectionState:
+        now = utcnow()
+        with self.connection() as conn:
+            conn.execute(
+                "UPDATE election_state SET status = ?, updated_at = ? WHERE id = 1",
+                (status, now.isoformat()),
+            )
+        return ElectionState(status=status, updated_at=now)
+
+    # Audit logs -----------------------------------------------------------
+
+    def add_audit_log(self, *, actor: str, action: str, details: str = "") -> AuditLog:
+        now = utcnow()
+        with self.connection() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO audit_logs (actor, action, details, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (actor, action, details, now.isoformat()),
+            )
+            log_id = cursor.lastrowid
+            row = conn.execute("SELECT * FROM audit_logs WHERE id = ?", (log_id,)).fetchone()
+        audit_log = self._row_to_audit_log(row)
+        if audit_log is None:
+            raise RuntimeError("Failed to insert audit log")
+        return audit_log
+
+    def list_audit_logs(self, limit: int = 50) -> list[AuditLog]:
+        limit = max(limit, 1)
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [log for row in rows if (log := self._row_to_audit_log(row)) is not None]
+
+    def _row_to_audit_log(self, row: sqlite3.Row | None) -> Optional[AuditLog]:
+        if row is None:
+            return None
+        return AuditLog(
+            id=row["id"],
+            actor=row["actor"],
+            action=row["action"],
+            details=row["details"],
+            created_at=datetime.fromisoformat(row["created_at"]),
+        )
+
+    def list_users(self) -> list[User]:
+        with self.connection() as conn:
+            rows = conn.execute("SELECT * FROM users").fetchall()
+        return [user for row in rows if (user := self._row_to_user(row)) is not None]
+
+    def count_users(self) -> int:
+        with self.connection() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM users").fetchone()
+        return int(row[0]) if row is not None else 0
+
+    # Settings --------------------------------------------------------------
+
+    def set_setting(self, key: str, value: str) -> None:
+        value_str = str(value)
+        timestamp = utcnow().isoformat()
+        with self.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO settings (key, value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+                """,
+                (key, value_str, timestamp),
+            )
+
+    def get_setting(self, key: str) -> Optional[str]:
+        with self.connection() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row is not None else None
+
+    def list_settings(self) -> Dict[str, str]:
+        with self.connection() as conn:
+            rows = conn.execute("SELECT key, value FROM settings").fetchall()
+        return {row["key"]: row["value"] for row in rows}
+
+    @property
+    def database_path(self) -> Path:
+        return self.db_path
+
+
+__all__ = ["DatabaseManager"]

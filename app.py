@@ -1,0 +1,132 @@
+"""Flask application entry point for the blockchain voting system."""
+from __future__ import annotations
+
+from datetime import timedelta
+from flask import Flask, current_app, render_template, request, jsonify
+import threading
+import time
+
+from auth import AuthSession
+from blockchain.blockchain import Blockchain
+from config import load_settings
+import database as db_module
+DatabaseManager = db_module.DatabaseManager
+from routes import (
+    admin_blueprint,
+    blockchain_viewer_blueprint,
+    officer_blueprint,
+    registration_blueprint,
+    results_blueprint,
+    voting_blueprint,
+)  # type: ignore[attr-defined]
+from user_manager import UserManager
+from voting_engine import VotingEngine
+from utils.security import security_headers, generate_csrf_token, cleanup_rate_limit_storage
+
+
+def create_app() -> Flask:
+    """Create and configure Flask application with security enhancements."""
+    app = Flask(__name__)
+    settings = load_settings()
+
+    app.config.update(
+        SECRET_KEY=settings.secret_key,
+        SESSION_COOKIE_NAME=settings.session_cookie_name,
+        SESSION_TIMEOUT_MINUTES=settings.session_timeout_minutes,
+        OFFICER_USERNAME=settings.officer_username,
+        OFFICER_PASSWORD=settings.officer_password,
+        ADMIN_USERNAME=settings.admin_username,
+        ADMIN_PASSWORD=settings.admin_password,
+        BACKUP_DIR=settings.backups_dir,
+    )
+
+    # Security configuration
+    app.config.update({
+        'SESSION_COOKIE_SECURE': False,  # Set to True in production with HTTPS
+        'SESSION_COOKIE_HTTPONLY': True,
+        'SESSION_COOKIE_SAMESITE': 'Lax',
+        'PERMANENT_SESSION_LIFETIME': timedelta(minutes=settings.session_timeout_minutes)
+    })
+
+    database_manager = DatabaseManager(settings.database_path)
+    user_manager = UserManager(database_manager)
+    blockchain = Blockchain(chain_file=settings.blockchain_path)
+    voting_engine = VotingEngine(
+        blockchain,
+        database_manager,
+        auto_mine_threshold=settings.auto_mine_threshold,
+    )
+
+    app.config["DATABASE_MANAGER"] = database_manager
+    app.config["USER_MANAGER"] = user_manager
+    app.config["BLOCKCHAIN"] = blockchain
+    app.config["VOTING_ENGINE"] = voting_engine
+
+    AuthSession.init_app(app)
+
+    app.register_blueprint(registration_blueprint)
+    app.register_blueprint(voting_blueprint)
+    app.register_blueprint(results_blueprint)
+    app.register_blueprint(blockchain_viewer_blueprint)
+    app.register_blueprint(officer_blueprint)
+    app.register_blueprint(admin_blueprint)
+
+    @app.context_processor
+    def inject_auth_context() -> dict[str, object]:
+        return {
+            "current_user": AuthSession.current_user(),
+            "current_roles": AuthSession.current_roles(),
+        }
+
+    @app.route("/")
+    def index() -> str:
+        return render_template("landing.html")
+
+    # Security middleware
+    @app.before_request
+    def before_request():
+        """Security checks before each request."""
+        # Skip security checks for static files
+        if request.endpoint and request.endpoint == 'static':
+            return
+        
+        # Add CSRF token to session for authenticated users
+        if AuthSession.current_user():
+            generate_csrf_token()
+    
+    @app.after_request
+    def after_request(response):
+        """Add security headers to all responses."""
+        if current_app.config.get('SECURITY_HEADERS', True):
+            return security_headers(response)
+        return response
+    
+    # CSRF token endpoint
+    @app.route('/csrf-token')
+    def csrf_token():
+        """Get CSRF token for client-side forms."""
+        return jsonify({'csrf_token': generate_csrf_token()})
+    
+    # Start background cleanup task for rate limiting
+    def start_cleanup_task():
+        """Background task to cleanup rate limiting storage."""
+        while True:
+            time.sleep(300)  # Run every 5 minutes
+            try:
+                cleanup_rate_limit_storage()
+            except Exception as e:
+                app.logger.error(f"Cleanup task error: {e}")
+    
+    if getattr(settings, 'enable_rate_limiting', True):
+        cleanup_thread = threading.Thread(target=start_cleanup_task, daemon=True)
+        cleanup_thread.start()
+
+    return app
+
+
+def get_voting_engine(app: Flask | None = None) -> VotingEngine:
+    flask_app = app or current_app
+    return flask_app.config["VOTING_ENGINE"]
+
+if __name__ == "__main__":
+    create_app().run(debug=True)

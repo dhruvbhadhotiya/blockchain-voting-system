@@ -1,0 +1,333 @@
+{% extends "base.html" %}
+{% block title %}Blockchain Voting System - Secure Democratic Elections{% endblock %}
+{% block content %}
+
+<!-- Hero Section -->
+<section class="hero-section">
+    <div class="hero-background">
+        <div class="hero-particles" id="hero-particles"></div>
+    </div>
+    <div class="hero-content">
+        <div class="hero-text">
+            <h1 class="hero-title">
+                <span class="title-accent">Blockchain</span> Voting
+                <br>Reimagined
+            </h1>
+            <p class="hero-subtitle">
+                Experience the future of democratic elections with our secure, transparent, 
+                and tamper-evident blockchain-powered voting system.
+            </p>
+            <div class="hero-features">
+                <div class="feature-item">
+                    <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+                    </svg>
+                    <span>End-to-End Security</span>
+                </div>
+                <div class="feature-item">
+                    <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                    </svg>
+                    <span>Full Transparency</span>
+                </div>
+                <div class="feature-item">
+                    <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    <span>Immutable Records</span>
+                </div>
+            </div>
+        </div>
+        <div class="hero-actions">
+            <a href="{{ url_for('registration.render_registration_form') }}" class="btn btn-primary btn-large">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/>
+                </svg>
+                Register to Vote
+            </a>
+            <a href="{{ url_for('registration.render_login_form') }}" class="btn btn-secondary btn-large">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/>
+                </svg>
+                Access Portal
+            </a>
+        </div>
+    </div>
+    <div class="hero-visual">
+        <div class="blockchain-visualization" id="blockchain-viz">
+            <div class="block-node active">
+                <div class="block-content">Genesis</div>
+            </div>
+            <div class="connection-line"></div>
+            <div class="block-node">
+                <div class="block-content">Block 1</div>
+            </div>
+            <div class="connection-line"></div>
+            <div class="block-node">
+                <div class="block-content">Block 2</div>
+            </div>
+            <div class="connection-line"></div>
+            <div class="block-node pending">
+                <div class="block-content">Mining...</div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- Quick Access Section -->
+<section class="quick-access-section">
+    <div class="section-header">
+        <h2>Quick Access</h2>
+        <p>Jump directly to any part of the voting system</p>
+    </div>
+    <div class="quick-access-grid">
+        <a href="{{ url_for('results.render_results_page') }}" class="access-card results-card">
+            <div class="card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                </svg>
+            </div>
+            <h3>Live Results</h3>
+            <p>Real-time election results with interactive visualizations</p>
+            <div class="card-badge">Public Access</div>
+        </a>
+        
+        <a href="{{ url_for('blockchain_viewer.render_blockchain_page') }}" class="access-card blockchain-card">
+            <div class="card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                </svg>
+            </div>
+            <h3>Blockchain Explorer</h3>
+            <p>Transparent view of all votes and blockchain integrity</p>
+            <div class="card-badge">Full Transparency</div>
+        </a>
+        
+        {% if is_voter %}
+        <a href="{{ url_for('voting.render_voting_portal') }}" class="access-card voting-card">
+            <div class="card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
+                </svg>
+            </div>
+            <h3>Cast Your Vote</h3>
+            <p>Secure voting portal for registered voters</p>
+            <div class="card-badge authenticated">Authenticated</div>
+        </a>
+        {% else %}
+        <div class="access-card register-card">
+            <div class="card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/>
+                </svg>
+            </div>
+            <h3>Voter Registration</h3>
+            <p>Register to participate in secure blockchain elections</p>
+            <div class="card-actions">
+                <a href="{{ url_for('registration.render_registration_form') }}" class="btn btn-primary">Register Now</a>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</section>
+
+<!-- System Features Section -->
+<section class="features-section">
+    <div class="section-header">
+        <h2>Why Blockchain Voting?</h2>
+        <p>Revolutionary technology meets democratic participation</p>
+    </div>
+    <div class="features-grid">
+        <div class="feature-card">
+            <div class="feature-visual">
+                <svg class="feature-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+                </svg>
+            </div>
+            <h3>Cryptographic Security</h3>
+            <p>Every vote is protected by advanced cryptographic algorithms, ensuring complete privacy and security throughout the entire process.</p>
+        </div>
+        
+        <div class="feature-card">
+            <div class="feature-visual">
+                <svg class="feature-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                </svg>
+            </div>
+            <h3>Immutable Records</h3>
+            <p>Once cast, votes become part of an unchangeable blockchain ledger, preventing any form of tampering or manipulation.</p>
+        </div>
+        
+        <div class="feature-card">
+            <div class="feature-visual">
+                <svg class="feature-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                </svg>
+            </div>
+            <h3>Complete Transparency</h3>
+            <p>All voting data is publicly verifiable while maintaining voter anonymity, building trust through transparency.</p>
+        </div>
+        
+        <div class="feature-card">
+            <div class="feature-visual">
+                <svg class="feature-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                </svg>
+            </div>
+            <h3>Real-time Results</h3>
+            <p>Watch election results update in real-time as votes are processed and added to the blockchain securely.</p>
+        </div>
+        
+        <div class="feature-card">
+            <div class="feature-visual">
+                <svg class="feature-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/>
+                </svg>
+            </div>
+            <h3>Multi-Role Access</h3>
+            <p>Different interfaces for voters, electoral officers, and administrators, each with appropriate permissions and capabilities.</p>
+        </div>
+        
+        <div class="feature-card">
+            <div class="feature-visual">
+                <svg class="feature-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                </svg>
+            </div>
+            <h3>Audit Trail</h3>
+            <p>Complete audit capabilities allow for thorough verification of all system activities and electoral processes.</p>
+        </div>
+    </div>
+</section>
+
+<!-- System Status Section -->
+<section class="status-section">
+    <div class="status-header">
+        <h2>System Status</h2>
+        <div class="status-badge status-online">
+            <div class="status-indicator"></div>
+            <span>All Systems Operational</span>
+        </div>
+    </div>
+    <div class="status-grid" id="system-status">
+        <div class="status-card">
+            <div class="status-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                </svg>
+            </div>
+            <h3>Blockchain Health</h3>
+            <p class="status-value" id="blockchain-status">Checking...</p>
+            <p class="status-description">Chain integrity and validation status</p>
+        </div>
+        
+        <div class="status-card">
+            <div class="status-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/>
+                </svg>
+            </div>
+            <h3>Registered Voters</h3>
+            <p class="status-value" id="registered-count">Loading...</p>
+            <p class="status-description">Total registered participants</p>
+        </div>
+        
+        <div class="status-card">
+            <div class="status-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
+                </svg>
+            </div>
+            <h3>Votes Cast</h3>
+            <p class="status-value" id="votes-count">Loading...</p>
+            <p class="status-description">Total votes recorded on blockchain</p>
+        </div>
+        
+        <div class="status-card">
+            <div class="status-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+            </div>
+            <h3>Pending Transactions</h3>
+            <p class="status-value" id="pending-count">Loading...</p>
+            <p class="status-description">Votes waiting to be mined</p>
+        </div>
+    </div>
+</section>
+
+{% endblock %}
+
+{% block body_scripts %}
+<script>
+// Landing page specific functionality
+document.addEventListener('DOMContentLoaded', () => {
+    // Animate blockchain visualization
+    const blockNodes = document.querySelectorAll('.block-node');
+    let currentIndex = 0;
+    
+    function animateBlocks() {
+        blockNodes.forEach((node, index) => {
+            node.classList.remove('active', 'processing');
+            if (index < currentIndex) {
+                node.classList.add('confirmed');
+            } else if (index === currentIndex) {
+                node.classList.add('processing');
+            }
+        });
+        
+        setTimeout(() => {
+            if (currentIndex < blockNodes.length - 1) {
+                blockNodes[currentIndex].classList.remove('processing');
+                blockNodes[currentIndex].classList.add('active');
+                currentIndex++;
+            } else {
+                // Reset animation
+                blockNodes.forEach(node => {
+                    node.classList.remove('active', 'processing', 'confirmed');
+                });
+                currentIndex = 0;
+            }
+        }, 2000);
+    }
+    
+    // Start animation
+    setInterval(animateBlocks, 3000);
+    animateBlocks();
+    
+    // Load system status
+    loadSystemStatus();
+    
+    // Refresh status every 30 seconds
+    setInterval(loadSystemStatus, 30000);
+});
+
+async function loadSystemStatus() {
+    try {
+        const [resultsData, blockchainData] = await Promise.all([
+            window.apiRequest('/results/summary').catch(() => ({ total_registered_voters: 0, total_votes_cast: 0, pending_transactions: 0 })),
+            window.apiRequest('/blockchain/chain').catch(() => ({ valid: false, pending_transactions: [] }))
+        ]);
+        
+        document.getElementById('blockchain-status').textContent = blockchainData.valid ? 'Healthy' : 'Warning';
+        document.getElementById('registered-count').textContent = resultsData.total_registered_voters || 0;
+        document.getElementById('votes-count').textContent = resultsData.total_votes_cast || 0;
+        document.getElementById('pending-count').textContent = (blockchainData.pending_transactions || []).length;
+        
+        // Update status indicators
+        const statusBadge = document.querySelector('.status-badge');
+        if (blockchainData.valid) {
+            statusBadge.className = 'status-badge status-online';
+            statusBadge.innerHTML = '<div class="status-indicator"></div><span>All Systems Operational</span>';
+        } else {
+            statusBadge.className = 'status-badge status-warning';
+            statusBadge.innerHTML = '<div class="status-indicator"></div><span>System Warning</span>';
+        }
+    } catch (error) {
+        console.warn('Failed to load system status:', error);
+    }
+}
+</script>
+{% endblock %}

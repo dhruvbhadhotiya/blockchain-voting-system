@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}Voting Portal{% endblock %}
+
+{% block head_scripts %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/voting.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="voting-portal">
+    <!-- Header Section -->
+    <div class="voting-header">
+        <h1>🗳️ Secure Voting Portal</h1>
+        <p class="subtitle">Cast your vote securely on the blockchain. Your voice matters!</p>
+    </div>
+
+    <!-- Session Status Grid -->
+    <div class="session-status-grid" id="session-status">
+        <div class="status-card">
+            <h3>⚡ Status</h3>
+            <p id="session-state">Checking session...</p>
+        </div>
+        <div class="status-card">
+            <h3>👤 Registration ID</h3>
+            <p id="session-user">—</p>
+        </div>
+        <div class="status-card">
+            <h3>🔐 Role</h3>
+            <p id="session-roles">—</p>
+        </div>
+    </div>
+
+    <!-- Alerts -->
+    <div class="alert success" id="vote-success"></div>
+    <div class="alert error" id="vote-error"></div>
+
+    <!-- Vote Form -->
+    <div class="vote-form-container">
+        <h2>✨ Cast Your Vote</h2>
+        <form id="vote-form">
+            <div class="form-group">
+                <label for="candidate-input">🎯 Select Candidate</label>
+                <select 
+                    name="candidate_id" 
+                    id="candidate-input" 
+                    required
+                >
+                    <option value="">-- Choose a candidate --</option>
+                </select>
+            </div>
+            <button type="submit" class="vote-button">
+                🗳️ Submit Vote
+            </button>
+        </form>
+    </div>
+
+    <!-- Pending Transactions Section -->
+    <div class="pending-section">
+        <div class="section-header">
+            <h2>⏳ Pending Transactions</h2>
+            <button class="refresh-button" id="refresh-pending">
+                🔄 Refresh
+            </button>
+        </div>
+        <div class="table-container">
+            <table class="table" id="pending-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Candidate</th>
+                        <th>Timestamp</th>
+                        <th>Signature</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td colspan="4" class="empty-state">
+                            <p>Loading pending transactions...</p>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block body_scripts %}
+<script src="{{ url_for('static', filename='js/voting.js') }}" defer></script>
+{% endblock %}

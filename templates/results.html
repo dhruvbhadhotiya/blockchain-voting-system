@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}Live Results - Blockchain Voting{% endblock %}
+{% block head_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/results.css') }}">
+{% endblock %}
+{% block content %}
+<div class="results-container">
+    <!-- Animated Header Section -->
+    <header class="results-header">
+        <div class="header-content">
+            <div class="header-icon-wrapper">
+                <span class="header-icon">📊</span>
+            </div>
+            <h1 class="results-title">Live Election Results</h1>
+            <p class="results-subtitle">Real-time blockchain-powered vote tracking</p>
+        </div>
+        
+        <!-- Control Bar -->
+        <div class="control-bar">
+            <div class="control-group">
+                <label class="control-label">
+                    <span class="control-icon">🔄</span>
+                    <span>Auto-Refresh</span>
+                </label>
+                <select id="auto-refresh" class="control-select">
+                    <option value="0">Off</option>
+                    <option value="5" selected>5 seconds</option>
+                    <option value="10">10 seconds</option>
+                    <option value="30">30 seconds</option>
+                </select>
+            </div>
+            <button id="refresh-results" class="refresh-btn">
+                <span class="btn-icon">↻</span>
+                <span>Refresh Now</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Stats Dashboard Grid -->
+    <div class="stats-grid">
+        <div class="stat-card stat-card-primary">
+            <div class="stat-icon">👥</div>
+            <div class="stat-details">
+                <p class="stat-label">Registered Voters</p>
+                <h3 class="stat-value" id="registered-count">—</h3>
+            </div>
+            <div class="stat-decoration"></div>
+        </div>
+        
+        <div class="stat-card stat-card-success">
+            <div class="stat-icon">✅</div>
+            <div class="stat-details">
+                <p class="stat-label">Votes Cast</p>
+                <h3 class="stat-value" id="votes-count">—</h3>
+            </div>
+            <div class="stat-decoration"></div>
+        </div>
+        
+        <div class="stat-card stat-card-warning">
+            <div class="stat-icon">⏳</div>
+            <div class="stat-details">
+                <p class="stat-label">Pending Votes</p>
+                <h3 class="stat-value" id="pending-count">—</h3>
+            </div>
+            <div class="stat-decoration"></div>
+        </div>
+        
+        <div class="stat-card stat-card-info">
+            <div class="stat-icon">📈</div>
+            <div class="stat-details">
+                <p class="stat-label">Turnout Rate</p>
+                <h3 class="stat-value" id="turnout">—</h3>
+            </div>
+            <div class="stat-decoration"></div>
+        </div>
+    </div>
+
+    <!-- Main Content Grid -->
+    <div class="main-grid">
+        <!-- Current Leader Card -->
+        <div class="leader-section">
+            <div class="section-header">
+                <h2 class="section-title">
+                    <span class="title-icon">🏆</span>
+                    Top Candidates
+                </h2>
+            </div>
+            <div id="leaderboard-content" class="leaderboard-list">
+                <!-- Will be populated by JavaScript -->
+            </div>
+        </div>
+
+        <!-- Interactive Chart Card -->
+        <div class="chart-section">
+            <div class="section-header">
+                <h2 class="section-title">
+                    <span class="title-icon">📊</span>
+                    Vote Distribution
+                </h2>
+                <div class="chart-type-switcher">
+                    <button id="chart-type-bar" class="chart-type-btn active" title="Bar Chart">
+                        <span>📊</span>
+                    </button>
+                    <button id="chart-type-pie" class="chart-type-btn" title="Pie Chart">
+                        <span>🥧</span>
+                    </button>
+                    <button id="chart-type-doughnut" class="chart-type-btn" title="Doughnut Chart">
+                        <span>🍩</span>
+                    </button>
+                </div>
+            </div>
+            <div class="chart-wrapper">
+                <canvas id="results-chart"></canvas>
+            </div>
+            <div id="chart-legend" class="chart-legend-list"></div>
+        </div>
+    </div>
+
+    <!-- Detailed Results Section -->
+    <div class="detailed-section">
+        <div class="section-header">
+            <h2 class="section-title">
+                <span class="title-icon">🎯</span>
+                Candidate Performance
+            </h2>
+            <div class="status-badges">
+                <span class="status-badge badge-live">
+                    <span class="pulse-dot"></span>
+                    Live Data
+                </span>
+                <span class="status-badge badge-verified">
+                    🔐 Verified
+                </span>
+                <span class="status-badge badge-updated" id="last-update">
+                    🕒 Updated —
+                </span>
+            </div>
+        </div>
+        
+        <div id="candidate-bars" class="candidates-list"></div>
+    </div>
+
+    <!-- Trend Analysis Section -->
+    <div class="trend-section">
+        <div class="section-header">
+            <h2 class="section-title">
+                <span class="title-icon">📈</span>
+                Voting Trend Analysis
+            </h2>
+        </div>
+        
+        <p class="trend-intro">
+            Track voting patterns across blockchain blocks. Real-time visualization shows momentum shifts and voting behavior as they occur.
+        </p>
+        
+        <div class="trend-chart-wrapper">
+            <canvas id="trend-chart"></canvas>
+        </div>
+        
+        <div class="insights-grid">
+            <div class="insight-item">
+                <div class="insight-icon-box">📊</div>
+                <div class="insight-text">
+                    <h4>Data Transparency</h4>
+                    <p>Every point verified on blockchain</p>
+                </div>
+            </div>
+            
+            <div class="insight-item">
+                <div class="insight-icon-box">⚡</div>
+                <div class="insight-text">
+                    <h4>Real-Time Updates</h4>
+                    <p>Automatic refresh as votes mine</p>
+                </div>
+            </div>
+            
+            <div class="insight-item">
+                <div class="insight-icon-box">🔒</div>
+                <div class="insight-text">
+                    <h4>Tamper-Proof</h4>
+                    <p>Immutable data integrity</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block body_scripts %}
+<script src="{{ url_for('static', filename='js/results.js') }}" defer></script>
+{% endblock %}

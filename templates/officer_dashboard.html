@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Officer Dashboard{% endblock %}
+{% block head_scripts %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/officer.css') }}">
+{% endblock %}
+{% block content %}
+<div class="officer-dashboard">
+    <header class="dashboard-header">
+        <h1>🗳️ Electoral Officer Dashboard</h1>
+        <p class="lead">Monitor election status, review statistics, and mine pending transactions when required.</p>
+    </header>
+
+    <div class="alert error" id="officer-error"></div>
+    <div class="alert success" id="officer-success"></div>
+
+    <section class="status-grid" id="officer-stats">
+        <div class="status-card">
+            <h3>Total Registered Voters</h3>
+            <p id="officer-registered">—</p>
+        </div>
+        <div class="status-card">
+            <h3>Total Votes Cast</h3>
+            <p id="officer-votes">—</p>
+        </div>
+        <div class="status-card">
+            <h3>Pending Transactions</h3>
+            <p id="officer-pending">—</p>
+        </div>
+        <div class="status-card">
+            <h3>Blockchain Health</h3>
+            <p id="officer-health">—</p>
+        </div>
+        <div class="status-card">
+            <h3>Election Status</h3>
+            <p id="officer-election-state">—</p>
+            <small id="officer-election-updated" class="muted">Last updated —</small>
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>⛏️ Mine Pending Transactions</h2>
+        <form id="mine-form">
+            <label>
+                Minimum Transactions
+                <input type="number" name="minimum_transactions" id="mine-minimum" value="1" min="1">
+            </label>
+            <button type="submit">🚀 Trigger Mining</button>
+        </form>
+    </section>
+
+    <section class="card">
+        <h2>🎯 Election Control</h2>
+        <div class="control-buttons">
+            <button data-action="start">▶️ Start Election</button>
+            <button data-action="pause">⏸️ Pause Election</button>
+            <button data-action="end">⏹️ End Election</button>
+            <button data-action="declare">📢 Declare Results</button>
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>👤 Candidate Management</h2>
+        <p class="lead">Add, update, and remove candidates participating in the election.</p>
+        <form id="candidate-form">
+            <label>
+                Candidate ID
+                <input type="text" id="candidate-id" placeholder="E.g. CAND-001" required>
+            </label>
+            <label>
+                Full Name
+                <input type="text" id="candidate-name" placeholder="Candidate full name" required>
+            </label>
+            <label style="grid-column:1 / -1;">
+                Manifesto Summary
+                <textarea id="candidate-manifesto" rows="3" placeholder="Short manifesto or campaign summary" required></textarea>
+            </label>
+            <div style="grid-column:1 / -1; display:flex; gap:0.75rem;">
+                <button type="submit">➕ Add Candidate</button>
+                <button type="reset">🔄 Clear</button>
+            </div>
+        </form>
+
+        <div class="table-wrapper">
+            <table class="table" aria-label="Registered candidates">
+                <thead>
+                    <tr>
+                        <th scope="col">Candidate ID</th>
+                        <th scope="col">Name</th>
+                        <th scope="col">Manifesto</th>
+                        <th scope="col">Updated</th>
+                        <th scope="col" class="sr-only">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="candidate-table-body">
+                    <tr class="no-data-row">
+                        <td colspan="5" class="no-data">No candidates registered yet.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>👥 Voter Roster</h2>
+        <p class="lead">Review registered voters and their wallet addresses. Data updates as soon as new voters enroll.</p>
+        <div class="table-wrapper">
+            <table class="table" aria-label="Registered voters">
+                <thead>
+                    <tr>
+                        <th scope="col">Registration ID</th>
+                        <th scope="col">Full Name</th>
+                        <th scope="col">Wallet Address</th>
+                        <th scope="col">Registered On</th>
+                    </tr>
+                </thead>
+                <tbody id="voter-table-body">
+                    <tr class="no-data-row">
+                        <td colspan="4" class="no-data">No voters registered yet.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>📋 Audit Trail</h2>
+        <p class="lead">Recent officer actions are recorded for transparency.</p>
+        <ul id="audit-log" class="audit-log"></ul>
+    </section>
+</div>
+{% endblock %}
+{% block body_scripts %}
+<script src="{{ url_for('static', filename='js/officer.js') }}" defer></script>
+{% endblock %}

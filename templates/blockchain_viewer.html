@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block title %}Blockchain Explorer - 3D Visualization{% endblock %}
+{% block head_scripts %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/blockchain.css') }}">
+{% endblock %}
+{% block content %}
+<section class="blockchain-surface">
+    <!-- Hero Section with Glass Effect -->
+    <div class="blockchain-hero gradient-card">
+        <h1>🔗 Blockchain Explorer</h1>
+        <p class="lead">
+            Explore the immutable voting ledger with advanced 3D visualization. 
+            Every vote, every block, completely transparent and verifiable with cutting-edge technology.
+        </p>
+        
+        <!-- 3D Stats Grid -->
+        <div class="blockchain-stat-grid">
+            <div class="stat-chip live">
+                <span class="stat-label">Chain Length</span>
+                <div class="stat-value" id="chain-length">—</div>
+            </div>
+            <div class="stat-chip">
+                <span class="stat-label">Chain Status</span>
+                <div class="stat-value" id="chain-valid">—</div>
+            </div>
+            <div class="stat-chip">
+                <span class="stat-label">Pending Votes</span>
+                <div class="stat-value" id="chain-pending">—</div>
+            </div>
+            <div class="stat-chip">
+                <span class="stat-label">Last Block</span>
+                <div class="stat-value" id="latest-block">—</div>
+            </div>
+            <div class="stat-chip">
+                <span class="stat-label">Total Votes</span>
+                <div class="stat-value" id="total-transactions">—</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Advanced Search Card -->
+    <div class="card search-card">
+        <h2>🔍 Advanced Blockchain Search</h2>
+        <div class="search-controls">
+            <form id="search-form" class="search-form">
+                <input 
+                    type="text" 
+                    id="search-query" 
+                    placeholder="Search by block hash, wallet address, candidate ID, or block number..."
+                    required
+                >
+                <select id="search-type">
+                    <option value="auto">Auto-detect</option>
+                    <option value="block">Block Number</option>
+                    <option value="hash">Hash</option>
+                    <option value="address">Wallet Address</option>
+                    <option value="candidate">Candidate ID</option>
+                </select>
+                <button type="submit">Search</button>
+            </form>
+            
+            <div class="search-filters" style="margin-top: 1rem; display: flex; gap: 1rem; flex-wrap: wrap;">
+                <label style="color: rgba(255,255,255,0.8); display: flex; align-items: center; gap: 0.5rem;">
+                    <input type="checkbox" id="filter-genesis" style="width: auto;"> Include Genesis Block
+                </label>
+                <label style="color: rgba(255,255,255,0.8); display: flex; align-items: center; gap: 0.5rem;">
+                    <input type="checkbox" id="filter-empty" style="width: auto;"> Include Empty Blocks
+                </label>
+                <button id="advanced-search-toggle" class="filter-btn">Advanced Filters</button>
+            </div>
+        </div>
+        
+        <!-- Advanced Filters Panel -->
+        <div id="advanced-filters" class="advanced-filters" style="display: none;">
+            <div class="grid-two">
+                <label>
+                    Date From
+                    <input type="datetime-local" id="date-from">
+                </label>
+                <label>
+                    Date To
+                    <input type="datetime-local" id="date-to">
+                </label>
+            </div>
+            <div class="grid-two" style="margin-top: 1rem;">
+                <label>
+                    Min Transactions
+                    <input type="number" id="min-transactions" min="0" placeholder="0">
+                </label>
+                <label>
+                    Max Transactions
+                    <input type="number" id="max-transactions" min="0" placeholder="100">
+                </label>
+            </div>
+        </div>
+        
+        <div class="alert error" id="search-error" style="display: none; margin-top: 1rem;"></div>
+        <div id="search-results" class="search-results" style="margin-top: 1.5rem;"></div>
+    </div>
+
+    <!-- 3D Block Carousel -->
+    <div class="card block-carousel-card">
+        <div class="block-carousel-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+            <h2 style="color: #fff; margin: 0;">⛓️ Interactive Block Explorer</h2>
+            <div class="carousel-controls">
+                <button id="filter-all" class="filter-btn active">All Blocks</button>
+                <button id="filter-with-votes" class="filter-btn">With Votes</button>
+                <button id="filter-recent" class="filter-btn">Recent</button>
+                <button id="refresh-chain" class="filter-btn" style="background: linear-gradient(135deg, #3b82f6, #0ea5e9); border: none; color: #fff;">
+                    Refresh Chain
+                </button>
+            </div>
+        </div>
+        
+        <div class="blocks-carousel-wrapper">
+            <div id="blocks-carousel" class="blocks-carousel"></div>
+            <div class="blocks-carousel-controls">
+                <button class="carousel-btn" data-direction="prev" aria-label="Previous blocks">‹</button>
+                <button class="carousel-btn" data-direction="next" aria-label="Next blocks">›</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Chain Integrity Analysis -->
+    <div class="card" id="chain-integrity-card" style="background: rgba(255,255,255,0.05); backdrop-filter: blur(15px); border: 1px solid rgba(255,255,255,0.1); border-radius: 1.25rem; padding: 2rem;">
+        <h2 style="color: #fff; margin-bottom: 1.5rem;">🛡️ Chain Integrity Analysis</h2>
+        <div id="integrity-status" class="integrity-status">
+            <div class="integrity-indicator" id="integrity-indicator">
+                <div class="indicator-light"></div>
+                <span style="color: #fff; font-size: 1.125rem; font-weight: 600;">Analyzing...</span>
+            </div>
+            <div class="integrity-details" id="integrity-details"></div>
+        </div>
+        <div id="integrity-issues" class="integrity-issues" style="margin-top: 1.5rem;"></div>
+    </div>
+</section>
+{% endblock %}
+{% block body_scripts %}
+<script src="{{ url_for('static', filename='js/blockchain_viewer.js') }}" defer></script>
+{% endblock %}

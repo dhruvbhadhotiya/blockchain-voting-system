@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard{% endblock %}
+{% block head_scripts %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
+{% endblock %}
+{% block content %}
+<div class="admin-dashboard">
+    <header class="dashboard-header">
+        <h1>⚡ Administrator Dashboard</h1>
+        <p class="lead">Manage system configuration, monitor blockchain health, and oversee user accounts.</p>
+    </header>
+
+    <div class="alert success" id="admin-success"></div>
+    <div class="alert error" id="admin-error"></div>
+
+    <div class="status-grid">
+        <div class="status-card">
+            <h3>Registered Voters</h3>
+            <p id="admin-registered">—</p>
+        </div>
+        <div class="status-card">
+            <h3>Total Blocks</h3>
+            <p id="admin-blocks">—</p>
+        </div>
+        <div class="status-card">
+            <h3>Pending Transactions</h3>
+            <p id="admin-pending">—</p>
+        </div>
+        <div class="status-card">
+            <h3>Blockchain Valid</h3>
+            <p id="admin-valid">—</p>
+        </div>
+    </div>
+
+    <section class="card">
+        <h2>Registered Users</h2>
+        <div class="table-wrapper">
+            <table class="table" id="admin-users-table">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Registration ID</th>
+                        <th>Email</th>
+                        <th>Wallet</th>
+                        <th>Created</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        <button class="secondary" id="refresh-admin">🔄 Refresh Dashboard</button>
+    </section>
+
+    <section class="card admin-config-card">
+        <h2>System Configuration</h2>
+        <p class="muted">Adjust global session timeouts and auto-mining thresholds. Limits are applied immediately after saving.</p>
+        <div class="admin-settings-grid">
+            <form id="session-timeout-form" class="form-row">
+                <label for="setting-timeout">
+                    Session timeout (minutes)
+                    <input type="number" id="setting-timeout" name="session_timeout_minutes" required>
+                </label>
+                <button type="submit" class="primary" data-setting="session_timeout_minutes">💾 Save</button>
+                <p class="hint" id="timeout-hint"></p>
+            </form>
+            <form id="auto-mine-form" class="form-row">
+                <label for="setting-auto-mine">
+                    Auto mine threshold (pending votes)
+                    <input type="number" id="setting-auto-mine" name="auto_mine_threshold" required>
+                </label>
+                <button type="submit" class="primary" data-setting="auto_mine_threshold">💾 Save</button>
+                <p class="hint" id="automine-hint"></p>
+            </form>
+        </div>
+    </section>
+
+    <section class="card admin-backup-card">
+        <h2>Database Backups</h2>
+        <p class="muted">Create point-in-time backups or restore from existing snapshots.</p>
+        <div class="backup-actions">
+            <button class="primary" id="create-backup">📦 Create Backup</button>
+            <button class="secondary" id="refresh-backups">🔄 Refresh List</button>
+        </div>
+        <div class="table-wrapper">
+            <table class="table" id="backup-table">
+                <thead>
+                    <tr>
+                        <th>Filename</th>
+                        <th>Last Modified</th>
+                        <th>Size</th>
+                        <th class="sr-only">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="backup-rows">
+                    <tr class="empty">
+                        <td colspan="4">No backups found yet.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card admin-reset-card">
+        <h2>Blockchain Maintenance</h2>
+        <p class="muted">Resetting the blockchain removes all mined blocks and pending transactions, preserving only the genesis block. Use for test resets only.</p>
+        <button class="danger" id="reset-blockchain">⚠️ Reset Blockchain (Requires confirmation)</button>
+    </section>
+</div>
+{% endblock %}
+{% block body_scripts %}
+<script src="{{ url_for('static', filename='js/admin.js') }}" defer></script>
+{% endblock %}
