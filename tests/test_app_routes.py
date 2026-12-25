@@ -71,7 +71,52 @@ def _register_user(client) -> Dict[str, Any]:
     return credentials
 
 
+def _create_officer(
+    app,
+    username: str | None = None,
+    password: str = "OfficerPass123!",
+) -> tuple[str, str]:
+    """Create an officer account through the admin API."""
+    username = username or f"officer_{uuid.uuid4().hex[:8]}"
+    admin_client = app.test_client()
+    admin_login = admin_client.post(
+        "/admin/login",
+        json={
+            "username": app.config["ADMIN_USERNAME"],
+            "password": app.config["ADMIN_PASSWORD"],
+        },
+    )
+    assert admin_login.status_code == 200
+    response = admin_client.post(
+        "/admin/officers",
+        json={"username": username, "full_name": "Test Officer", "password": password},
+    )
+    assert response.status_code == 201
+    return username, password
+
+
+def _create_candidate(app, candidate_id: str, officer=None) -> None:
+    """Create a candidate through the officer API using a separate client."""
+    username, password = officer or _create_officer(app)
+    officer_client = app.test_client()
+    login_response = officer_client.post(
+        "/officer/login",
+        json={"username": username, "password": password},
+    )
+    assert login_response.status_code == 200
+    response = officer_client.post(
+        "/officer/candidates",
+        json={
+            "candidate_id": candidate_id,
+            "full_name": f"Candidate {candidate_id}",
+            "manifesto": "Test manifesto",
+        },
+    )
+    assert response.status_code == 201
+
+
 def test_voter_registration_login_and_vote_flow(client, app):
+    _create_candidate(app, "candidate-1")
     credentials = _register_user(client)
 
     login_response = client.post(
@@ -120,13 +165,14 @@ def test_voter_registration_login_and_vote_flow(client, app):
 
 
 def test_officer_routes_require_login_then_allow(monkeypatch, app):
+    username, password = _create_officer(app, username="returning_officer")
     client = app.test_client()
     dashboard_response = client.get("/officer/dashboard")
     assert dashboard_response.status_code == 401
 
     login_response = client.post(
         "/officer/login",
-        json={"username": app.config["OFFICER_USERNAME"], "password": app.config["OFFICER_PASSWORD"]},
+        json={"username": username, "password": password},
     )
     assert login_response.status_code == 200
 
@@ -160,6 +206,8 @@ def test_officer_routes_require_login_then_allow(monkeypatch, app):
 
 
 def test_officer_can_mine_pending_transactions(app):
+    officer = _create_officer(app, username="mining_officer")
+    _create_candidate(app, "candidate-2", officer)
     client = app.test_client()
     credentials = _register_user(client)
 
@@ -175,7 +223,7 @@ def test_officer_can_mine_pending_transactions(app):
 
     login_response = client.post(
         "/officer/login",
-        json={"username": app.config["OFFICER_USERNAME"], "password": app.config["OFFICER_PASSWORD"]},
+        json={"username": officer[0], "password": officer[1]},
     )
     assert login_response.status_code == 200
 
@@ -190,11 +238,12 @@ def test_officer_can_mine_pending_transactions(app):
 
 
 def test_officer_candidate_crud_and_audit_logs(app):
+    username, password = _create_officer(app, username="crud_officer")
     client = app.test_client()
 
     login_response = client.post(
         "/officer/login",
-        json={"username": app.config["OFFICER_USERNAME"], "password": app.config["OFFICER_PASSWORD"]},
+        json={"username": username, "password": password},
     )
     assert login_response.status_code == 200
 
@@ -246,6 +295,123 @@ def test_officer_candidate_crud_and_audit_logs(app):
     assert "candidate_create" in actions
     assert "candidate_update" in actions
     assert "candidate_delete" in actions
+
+
+def test_admin_manages_multiple_officers_and_enforces_access(app):
+    admin_client = app.test_client()
+    assert admin_client.get("/admin/officers").status_code == 401
+    login_response = admin_client.post(
+        "/admin/login",
+        json={
+            "username": app.config["ADMIN_USERNAME"],
+            "password": app.config["ADMIN_PASSWORD"],
+        },
+    )
+    assert login_response.status_code == 200
+
+    # Create two officers; both are separate accounts.
+    for username in ("alpha_officer", "beta_officer"):
+        response = admin_client.post(
+            "/admin/officers",
+            json={
+                "username": username,
+                "full_name": f"{username.title()}",
+                "password": "OfficerPass123!",
+            },
+        )
+        assert response.status_code == 201
+        payload = response.get_json()["officer"]
+        assert payload["username"] == username
+        assert payload["is_active"] is True
+        assert "password" not in payload
+
+    listing = admin_client.get("/admin/officers")
+    assert listing.status_code == 200
+    data = listing.get_json()
+    assert data["count"] == 2
+    assert all("password_hash" not in item for item in data["officers"])
+
+    # Duplicate usernames and invalid input rejected.
+    duplicate = admin_client.post(
+        "/admin/officers",
+        json={
+            "username": "alpha_officer",
+            "full_name": "Duplicate",
+            "password": "OfficerPass123!",
+        },
+    )
+    assert duplicate.status_code == 409
+    bad_password = admin_client.post(
+        "/admin/officers",
+        json={
+            "username": "gamma_officer",
+            "full_name": "Gamma",
+            "password": "short",
+        },
+    )
+    assert bad_password.status_code == 400
+
+    # Both officers can log in with their own credentials.
+    alpha_client = app.test_client()
+    beta_client = app.test_client()
+    assert alpha_client.post(
+        "/officer/login", json={"username": "alpha_officer", "password": "OfficerPass123!"}
+    ).status_code == 200
+    assert beta_client.post(
+        "/officer/login", json={"username": "beta_officer", "password": "OfficerPass123!"}
+    ).status_code == 200
+    assert alpha_client.get("/officer/dashboard").status_code == 200
+    assert beta_client.get("/officer/dashboard").status_code == 200
+
+    # A logged-in officer cannot manage other officers.
+    forbidden = alpha_client.get("/admin/officers")
+    assert forbidden.status_code == 403
+
+    # Deactivating an officer blocks new logins but not other officers.
+    deactivate = admin_client.patch(
+        "/admin/officers/alpha_officer", json={"is_active": False}
+    )
+    assert deactivate.status_code == 200
+    assert deactivate.get_json()["officer"]["is_active"] is False
+    assert app.test_client().post(
+        "/officer/login", json={"username": "alpha_officer", "password": "OfficerPass123!"}
+    ).status_code == 401
+    assert app.test_client().post(
+        "/officer/login", json={"username": "beta_officer", "password": "OfficerPass123!"}
+    ).status_code == 200
+
+    # Admin can reset an officer's password.
+    reset = admin_client.patch(
+        "/admin/officers/beta_officer", json={"password": "NewOfficerPass456!"}
+    )
+    assert reset.status_code == 200
+    assert app.test_client().post(
+        "/officer/login", json={"username": "beta_officer", "password": "OfficerPass123!"}
+    ).status_code == 401
+    assert app.test_client().post(
+        "/officer/login", json={"username": "beta_officer", "password": "NewOfficerPass456!"}
+    ).status_code == 200
+
+    # Invalid update payloads are rejected.
+    bad_update = admin_client.patch(
+        "/admin/officers/beta_officer", json={"is_active": "yes"}
+    )
+    assert bad_update.status_code == 400
+    empty_update = admin_client.patch("/admin/officers/beta_officer", json={})
+    assert empty_update.status_code == 400
+
+    # Delete an officer.
+    deleted = admin_client.delete("/admin/officers/alpha_officer")
+    assert deleted.status_code == 204
+    assert admin_client.delete("/admin/officers/alpha_officer").status_code == 404
+    assert admin_client.get("/admin/officers").get_json()["count"] == 1
+
+    with app.app_context():
+        logs = app.config["DATABASE_MANAGER"].list_audit_logs(limit=20)
+        actions = [log.action for log in logs]
+        assert "admin_officer_create" in actions
+        assert "admin_officer_update" in actions
+        assert "admin_officer_delete" in actions
 
 
 def test_admin_list_users_requires_auth_then_returns_data(app):

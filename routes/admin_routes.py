@@ -11,6 +11,7 @@ from flask import Blueprint, current_app, jsonify, redirect, render_template, re
 
 from auth import AuthSession
 from auth.decorators import login_required, roles_required
+from officer_manager import OfficerError
 from utils.security import require_csrf_token
 from utils.security_middleware import get_security_stats, security_events, blocked_ips
 
@@ -267,6 +268,118 @@ def reset_blockchain():
     database_manager.add_audit_log(actor=actor, action="admin_blockchain_reset", details="Blockchain reset to genesis")
 
     return jsonify({"message": "Blockchain reset to genesis block"}), HTTPStatus.OK
+
+
+def _officer_to_dict(officer) -> dict:
+    return {
+        "id": officer.id,
+        "username": officer.username,
+        "full_name": officer.full_name,
+        "is_active": officer.is_active,
+        "created_at": officer.created_at.isoformat(),
+        "updated_at": officer.updated_at.isoformat(),
+    }
+
+
+def _officer_manager():
+    return current_app.config["OFFICER_MANAGER"]
+
+
+@admin_blueprint.get("/officers")
+@login_required
+@roles_required("admin")
+def list_officers():
+    officers = [_officer_to_dict(o) for o in _officer_manager().list_officers()]
+    return jsonify({"officers": officers, "count": len(officers)}), HTTPStatus.OK
+
+
+@admin_blueprint.post("/officers")
+@login_required
+@roles_required("admin")
+def create_officer():
+    payload = request.get_json(silent=True) or {}
+    username = payload.get("username", "")
+    full_name = payload.get("full_name", "")
+    password = payload.get("password", "")
+    try:
+        officer = _officer_manager().create_officer(
+            username=username, full_name=full_name, password=password
+        )
+    except OfficerError as error:
+        message = str(error)
+        status = (
+            HTTPStatus.CONFLICT
+            if "already exists" in message
+            else HTTPStatus.BAD_REQUEST
+        )
+        return jsonify({"error": message}), status
+
+    actor = AuthSession.current_user() or "admin"
+    current_app.config["DATABASE_MANAGER"].add_audit_log(
+        actor=actor,
+        action="admin_officer_create",
+        details=f"Created officer {officer.username}",
+    )
+    return jsonify({"officer": _officer_to_dict(officer)}), HTTPStatus.CREATED
+
+
+@admin_blueprint.patch("/officers/<username>")
+@login_required
+@roles_required("admin")
+def update_officer(username: str):
+    payload = request.get_json(silent=True) or {}
+    manager = _officer_manager()
+    officer = manager.database.get_officer_by_username(
+        manager.normalize_username(username)
+    )
+    if officer is None:
+        return jsonify({"error": "Officer not found"}), HTTPStatus.NOT_FOUND
+
+    changed: list[str] = []
+    try:
+        if "full_name" in payload:
+            updated = manager.update_full_name(officer.username, payload["full_name"])
+            officer = updated or officer
+            changed.append("full_name")
+        if "password" in payload:
+            updated = manager.set_password(officer.username, payload["password"])
+            officer = updated or officer
+            changed.append("password")
+        if "is_active" in payload:
+            if not isinstance(payload["is_active"], bool):
+                return jsonify({"error": "is_active must be a boolean"}), HTTPStatus.BAD_REQUEST
+            updated = manager.set_active(officer.username, payload["is_active"])
+            officer = updated or officer
+            changed.append("is_active")
+    except OfficerError as error:
+        return jsonify({"error": str(error)}), HTTPStatus.BAD_REQUEST
+
+    if not changed:
+        return jsonify({"error": "Provide full_name, password, or is_active"}), HTTPStatus.BAD_REQUEST
+
+    actor = AuthSession.current_user() or "admin"
+    current_app.config["DATABASE_MANAGER"].add_audit_log(
+        actor=actor,
+        action="admin_officer_update",
+        details=f"Updated officer {officer.username}: {', '.join(changed)}",
+    )
+    return jsonify({"officer": _officer_to_dict(officer)}), HTTPStatus.OK
+
+
+@admin_blueprint.delete("/officers/<username>")
+@login_required
+@roles_required("admin")
+def delete_officer(username: str):
+    manager = _officer_manager()
+    if not manager.delete_officer(username):
+        return jsonify({"error": "Officer not found"}), HTTPStatus.NOT_FOUND
+    actor = AuthSession.current_user() or "admin"
+    current_app.config["DATABASE_MANAGER"].add_audit_log(
+        actor=actor,
+        action="admin_officer_delete",
+        details=f"Deleted officer {manager.normalize_username(username)}",
+    )
+    return "", HTTPStatus.NO_CONTENT
 
 
 @admin_blueprint.get("/users")

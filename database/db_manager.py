@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Dict, Generator, Optional
 
-from .models import AuditLog, Candidate, ElectionState, User, utcnow
+from .models import AuditLog, Candidate, ElectionState, Officer, User, utcnow
 
 _DEFAULT_DB_PATH = Path("database/voting_system.db")
 
@@ -37,6 +37,20 @@ class DatabaseManager:
                     password_hash TEXT NOT NULL,
                     wallet_address TEXT NOT NULL UNIQUE,
                     private_key_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS officers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL UNIQUE,
+                    full_name TEXT NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    is_active INTEGER NOT NULL DEFAULT 1,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
@@ -195,22 +209,20 @@ class DatabaseManager:
 
     def authenticate_user(self, registration_id: str, password: str, private_key: str) -> Optional[User]:
         """Authenticate a user with registration ID, password, and private key hash."""
-        import hashlib
-        
         user = self.get_user_by_registration_id(registration_id)
         if not user:
             return None
-        
-        # Verify password using the UserManager's password verification
-        from user_manager import _verify_password, _hash_private_key
-        
-        if not _verify_password(user.password_hash, password):
+
+        from utils.passwords import verify_password
+
+        if not verify_password(user.password_hash, password):
             return None
-        
-        # Verify private key hash
+
+        from user_manager import _hash_private_key
+
         if _hash_private_key(private_key) != user.private_key_hash:
             return None
-        
+
         return user
 
     def get_user_by_aadhaar(self, aadhaar_number: str) -> Optional[User]:
@@ -231,6 +243,104 @@ class DatabaseManager:
                 "UPDATE users SET updated_at = ? WHERE id = ?",
                 (utcnow().isoformat(), user_id),
             )
+
+    # Officer management ---------------------------------------------------
+
+    def _row_to_officer(self, row: sqlite3.Row | None) -> Optional[Officer]:
+        if row is None:
+            return None
+        return Officer(
+            id=row["id"],
+            username=row["username"],
+            full_name=row["full_name"],
+            password_hash=row["password_hash"],
+            is_active=bool(row["is_active"]),
+            created_at=datetime.fromisoformat(row["created_at"]),
+            updated_at=datetime.fromisoformat(row["updated_at"]),
+        )
+
+    def add_officer(self, officer: Officer) -> Officer:
+        timestamp = utcnow()
+        officer.created_at = officer.created_at or timestamp
+        officer.updated_at = officer.updated_at or timestamp
+        with self.connection() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO officers (
+                    username, full_name, password_hash, is_active, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    officer.username,
+                    officer.full_name,
+                    officer.password_hash,
+                    1 if officer.is_active else 0,
+                    officer.created_at.isoformat(),
+                    officer.updated_at.isoformat(),
+                ),
+            )
+            officer.id = cursor.lastrowid
+        return officer
+
+    def get_officer_by_username(self, username: str) -> Optional[Officer]:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM officers WHERE username = ?", (username,)
+            ).fetchone()
+        return self._row_to_officer(row)
+
+    def list_officers(self) -> list[Officer]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM officers ORDER BY created_at ASC"
+            ).fetchall()
+        return [o for row in rows if (o := self._row_to_officer(row)) is not None]
+
+    def update_officer(
+        self,
+        username: str,
+        *,
+        full_name: Optional[str] = None,
+        password_hash: Optional[str] = None,
+        is_active: Optional[bool] = None,
+    ) -> Optional[Officer]:
+        fields: list[str] = []
+        values: list[object] = []
+        if full_name is not None:
+            fields.append("full_name = ?")
+            values.append(full_name)
+        if password_hash is not None:
+            fields.append("password_hash = ?")
+            values.append(password_hash)
+        if is_active is not None:
+            fields.append("is_active = ?")
+            values.append(1 if is_active else 0)
+        if not fields:
+            return self.get_officer_by_username(username)
+        values.append(utcnow().isoformat())
+        values.append(username)
+        with self.connection() as conn:
+            conn.execute(
+                f"UPDATE officers SET {', '.join(fields)}, updated_at = ? WHERE username = ?",
+                values,
+            )
+            row = conn.execute(
+                "SELECT * FROM officers WHERE username = ?", (username,)
+            ).fetchone()
+        return self._row_to_officer(row)
+
+    def delete_officer(self, username: str) -> bool:
+        with self.connection() as conn:
+            cursor = conn.execute(
+                "DELETE FROM officers WHERE username = ?", (username,)
+            )
+            return cursor.rowcount > 0
+
+    def count_officers(self) -> int:
+        with self.connection() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM officers").fetchone()
+        return int(row[0]) if row is not None else 0
 
     # Candidate management -------------------------------------------------
 

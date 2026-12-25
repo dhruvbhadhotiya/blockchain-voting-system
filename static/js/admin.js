@@ -17,6 +17,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const refreshBackupsButton = document.getElementById('refresh-backups');
     const backupRows = document.getElementById('backup-rows');
     const resetBlockchainButton = document.getElementById('reset-blockchain');
+    const officerForm = document.getElementById('officer-form');
+    const officersTableBody = document.querySelector('#officers-table tbody');
+    const refreshOfficersButton = document.getElementById('refresh-officers');
 
     function showSuccess(message) {
         successAlert.textContent = message;
@@ -61,6 +64,144 @@ document.addEventListener('DOMContentLoaded', () => {
             showSuccess(`Loaded ${data.count} users.`);
         } catch (error) {
             showError(error.message || 'Failed to load users.');
+        }
+    }
+
+    function renderOfficers(officers) {
+        if (!officersTableBody) {
+            return;
+        }
+        officersTableBody.innerHTML = '';
+
+        if (!officers.length) {
+            const emptyRow = document.createElement('tr');
+            const cell = document.createElement('td');
+            cell.colSpan = 5;
+            cell.textContent = 'No officer accounts created yet.';
+            emptyRow.appendChild(cell);
+            officersTableBody.appendChild(emptyRow);
+            return;
+        }
+
+        officers.forEach((officer) => {
+            const row = document.createElement('tr');
+            [
+                officer.username,
+                officer.full_name,
+                officer.is_active ? 'Active' : 'Disabled',
+                new Date(officer.created_at).toLocaleString(),
+            ].forEach((value) => {
+                const cell = document.createElement('td');
+                cell.textContent = value;
+                row.appendChild(cell);
+            });
+
+            const actions = document.createElement('td');
+            const actionList = document.createElement('div');
+            actionList.className = 'backup-actions';
+
+            const toggleButton = document.createElement('button');
+            toggleButton.type = 'button';
+            toggleButton.className = 'secondary';
+            toggleButton.textContent = officer.is_active ? 'Deactivate' : 'Activate';
+            toggleButton.addEventListener('click', async () => {
+                try {
+                    await window.apiRequest(`/admin/officers/${encodeURIComponent(officer.username)}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({ is_active: !officer.is_active }),
+                    });
+                    showSuccess(`Officer ${officer.username} ${officer.is_active ? 'deactivated' : 'activated'}.`);
+                    await loadOfficers();
+                } catch (error) {
+                    showError(error.message || 'Failed to update officer.');
+                }
+            });
+
+            const resetButton = document.createElement('button');
+            resetButton.type = 'button';
+            resetButton.className = 'secondary';
+            resetButton.textContent = 'Reset Password';
+            resetButton.addEventListener('click', async () => {
+                const newPassword = window.prompt(`Enter a new password for ${officer.username} (min 8 characters):`);
+                if (newPassword === null) {
+                    return;
+                }
+                if (newPassword.length < 8) {
+                    showError('Password must be at least 8 characters.');
+                    return;
+                }
+                try {
+                    await window.apiRequest(`/admin/officers/${encodeURIComponent(officer.username)}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({ password: newPassword }),
+                    });
+                    showSuccess(`Password reset for ${officer.username}.`);
+                } catch (error) {
+                    showError(error.message || 'Failed to reset password.');
+                }
+            });
+
+            const deleteButton = document.createElement('button');
+            deleteButton.type = 'button';
+            deleteButton.className = 'danger';
+            deleteButton.textContent = 'Delete';
+            deleteButton.addEventListener('click', async () => {
+                const confirmed = window.confirm(`Delete officer "${officer.username}"? This cannot be undone.`);
+                if (!confirmed) {
+                    return;
+                }
+                try {
+                    await window.apiRequest(`/admin/officers/${encodeURIComponent(officer.username)}`, {
+                        method: 'DELETE',
+                    });
+                    showSuccess(`Officer ${officer.username} deleted.`);
+                    await loadOfficers();
+                } catch (error) {
+                    showError(error.message || 'Failed to delete officer.');
+                }
+            });
+
+            actionList.append(toggleButton, resetButton, deleteButton);
+            actions.appendChild(actionList);
+            row.appendChild(actions);
+            officersTableBody.appendChild(row);
+        });
+    }
+
+    async function loadOfficers() {
+        if (!officersTableBody) {
+            return;
+        }
+        try {
+            const data = await window.apiRequest('/admin/officers');
+            renderOfficers(data.officers || []);
+        } catch (error) {
+            showError(error.message || 'Failed to load officers.');
+        }
+    }
+
+    async function createOfficer(event) {
+        event.preventDefault();
+        const usernameInput = document.getElementById('officer-username');
+        const fullNameInput = document.getElementById('officer-full-name');
+        const passwordInput = document.getElementById('officer-password');
+        if (!usernameInput || !fullNameInput || !passwordInput) {
+            return;
+        }
+        try {
+            await window.apiRequest('/admin/officers', {
+                method: 'POST',
+                body: JSON.stringify({
+                    username: usernameInput.value.trim(),
+                    full_name: fullNameInput.value.trim(),
+                    password: passwordInput.value,
+                }),
+            });
+            showSuccess(`Officer ${usernameInput.value.trim()} created.`);
+            officerForm.reset();
+            await loadOfficers();
+        } catch (error) {
+            showError(error.message || 'Failed to create officer.');
         }
     }
 
@@ -209,10 +350,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function refreshDashboard() {
-        await Promise.all([loadSystemStatus(), loadUsers(), loadSettings(), loadBackups()]);
+        await Promise.all([loadSystemStatus(), loadUsers(), loadOfficers(), loadSettings(), loadBackups()]);
     }
 
     refreshButton?.addEventListener('click', refreshDashboard);
+    refreshOfficersButton?.addEventListener('click', loadOfficers);
+    officerForm?.addEventListener('submit', createOfficer);
     timeoutForm?.addEventListener('submit', submitSetting);
     autoMineForm?.addEventListener('submit', submitSetting);
     createBackupButton?.addEventListener('click', createBackup);
