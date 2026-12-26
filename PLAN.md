@@ -2,7 +2,7 @@
 
 **Goal:** Turn this project into a deployable, multi-node blockchain voting system where the chain — not the Flask server — is the source of truth. No external chain, no web3, no `cryptography` package. Only Python stdlib (`hashlib`, `hmac`, `secrets`, `json`, `sqlite3`, `threading`, `http.client`, `urllib`, `socket`) + the existing Flask stack.
 
-**Status:** Draft v1 — awaiting review. Check off tasks as they complete.
+**Status:** Phase 0 complete; ready for Phase 1. Check off tasks as they complete.
 
 ## Locked Decisions
 - **Node server:** Keep **Flask** for both the web app and the internal `/node/*` P2P endpoints.
@@ -40,10 +40,10 @@ Browser (existing UI)
 ## Phase 0 — Baseline & Decisions (0.5–1 day)
 | ID | Task | Done when |
 |---|---|---|
-| T0.1 | Fix the 2 failing tests in `test_app_routes.py`; audit test/route drift | `pytest` fully green |
-| T0.2 | Freeze deps: pin `Flask`, `Werkzeug`, `Jinja2`, `pytest`; write `.env.example`; remove hardcoded secrets (`adminpass`, `dev-secret-key`) | App refuses to boot in prod with default secrets |
-| T0.3 | Create `blockchain/crypto.py` design spike + test vectors (keygen, sign, verify, address derivation) | Round-trip tests pass with known RFC 6979 vectors |
-| T0.4 | Write `ARCHITECTURE.md` describing node, tx types, consensus, storage | Reviewed and committed |
+| T0.1 ✅ | Fix the 2 failing tests in `test_app_routes.py`; audit test/route drift | `pytest` fully green (57 passed) |
+| T0.2 ✅ | Freeze deps: pin `Flask`, `Werkzeug`, `Jinja2`, `pytest`; write `.env.example`; remove hardcoded secrets (`adminpass`, `dev-secret-key`); single admin from env, multiple DB-backed officer accounts managed by admin | App refuses to boot in prod with default/weak secrets |
+| T0.3 ✅ | Create `blockchain/crypto.py` design spike + test vectors (keygen, sign, verify, address derivation) | Round-trip tests pass with known RFC 6979 vectors (16 tests) |
+| T0.4 ✅ | Write `ARCHITECTURE.md` describing node, tx types, consensus, storage | Written; available for review |
 
 ## Phase 1 — Blockchain Core Upgrade (3–4 days)
 | ID | Task | Done when |
@@ -75,7 +75,7 @@ Browser (existing UI)
 |---|---|---|
 | T3.1 | Move election-critical state into transactions: register_voter (commitment + wallet), add_candidate, election_start/pause/end | Ledger derives state purely from chain |
 | T3.2 | Vote tx: candidate_id + voter wallet signature; nullifier (`hash(wallet, election_id)`) for cross-fork double-vote prevention | One vote per voter enforced in replay and mempool |
-| T3.3 | Election state machine: only officer key can start/pause/end; no votes outside `active`; candidates locked once started | State machine tests |
+| T3.3 | Election state machine: only an active officer's key can start/pause/end or register voters; no votes outside `active`; candidates locked once started | State machine tests |
 | T3.4 | `VotingEngine` becomes an orchestrator: validate via ledger → **server signs vote tx** (voter session auth, server-held voter key) → submit to mempool → poll inclusion | No direct SQLite writes for votes |
 | T3.5 | Results & audit views computed from chain ledger; validator/officer/admin permissions tied to on-chain roles | Results match chain replay |
 | T3.6 | SQLite demoted to cache/index (users, sessions, lookup) with rebuild-from-chain command | `rebuild-index` CLI works |
@@ -92,7 +92,7 @@ Browser (existing UI)
 ## Phase 5 — Security & Production Hardening (2 days)
 | ID | Task | Done when |
 |---|---|---|
-| T5.1 | Config validation: prod mode requires strong `SECRET_KEY`, non-default admin/officer creds; `SESSION_COOKIE_SECURE=True` behind HTTPS; HSTS, CSP, X-Frame-Options, nosniff | Startup fails on insecure prod config |
+| T5.1 | Config validation: prod mode requires strong `SECRET_KEY` and non-default admin creds; `SESSION_COOKIE_SECURE=True` behind HTTPS; HSTS, CSP, X-Frame-Options, nosniff | Startup fails on insecure prod config |
 | T5.2 | CSRF enforced on all state-changing routes; rate limits + lockouts moved to SQLite (works across workers) | Tests for missing CSRF and lockout |
 | T5.3 | Input validation & error handling: global JSON error handlers, payload size limits, request timeouts on peer calls | Bad-input tests pass |
 | T5.4 | Secrets handling: `.env` not committed, node key permissions, no private keys in logs, registration secret shown once | Secret-leak grep test |
