@@ -2,7 +2,7 @@
 
 **Goal:** Turn this project into a deployable, multi-node blockchain voting system where the chain — not the Flask server — is the source of truth. No external chain, no web3, no `cryptography` package. Only Python stdlib (`hashlib`, `hmac`, `secrets`, `json`, `sqlite3`, `threading`, `http.client`, `urllib`, `socket`) + the existing Flask stack.
 
-**Status:** Phase 0 complete; ready for Phase 1. Check off tasks as they complete.
+**Status:** Phases 0–1 complete; ready for Phase 2. Check off tasks as they complete.
 
 ## Locked Decisions
 - **Node server:** Keep **Flask** for both the web app and the internal `/node/*` P2P endpoints.
@@ -48,15 +48,15 @@ Browser (existing UI)
 ## Phase 1 — Blockchain Core Upgrade (3–4 days)
 | ID | Task | Done when |
 |---|---|---|
-| T1.1 | Pure-Python ECDSA secp256k1: `generate_keypair`, `sign`, `verify`, compressed pubkey, address = `sha256(pubkey)` | Unit tests + tamper tests |
-| T1.2 | Redesign `Transaction`: `type` (vote, register_voter, add_candidate, election_start/pause/end, genesis), `from_pubkey`, `nonce`, `payload`, `signature`, deterministic `txid` | Invalid signature / replayed nonce rejected |
-| T1.3 | `Block`: version, height, timestamp, prev_hash, merkle_root, tx_count, nonce, difficulty, miner address, block hash; block header signing by miner | Merkle root + header hash verified on load |
-| T1.4 | Merkle tree module with `get_proof(txid)` and `verify_proof` (SPV-style inclusion proof) | Proofs verified for odd/even tx counts |
-| T1.5 | PoW with cumulative work + difficulty retarget every N blocks using median timestamps (clamped bounds) | Retarget tests; invalid difficulty rejected |
-| T1.6 | `ChainStore`: append-only `blocks.jsonl` + `chain_meta.json`, atomic write+fsync, load validation, reset, backup | Crash-recovery test (truncate/corrupt last line) |
-| T1.7 | Chain validation: genesis hash check, linkage, merkle, PoW target, per-tx signatures, no duplicate vote per wallet, election rules | `validate_chain(full=True)` test suite |
-| T1.8 | State replay engine `ledger.py`: rebuild voters, candidates, election status, tallies, balances/nonces from chain | Same state from replay as incremental updates |
-| T1.9 | Reorg support: `replace_chain(candidate)` chooses highest cumulative work, tie-break by lexicographic tip hash; re-add orphaned txs to mempool | Fork tests with 2 competing chains |
+| T1.1 ✅ | Pure-Python ECDSA secp256k1: `generate_keypair`, `sign`, `verify`, compressed pubkey, address = `sha256(pubkey)` | Unit tests + tamper tests (Phase 0 `tests/test_crypto.py`) |
+| T1.2 ✅ | Redesign `Transaction`: `type` (vote, register_voter, add_candidate, election_start/pause/end, genesis), `from_pubkey`, `nonce`, `payload`, `signature`, deterministic `txid` | `blockchain/transaction.py`; invalid signature / replayed nonce rejected |
+| T1.3 ✅ | `Block`: version, height, timestamp, prev_hash, merkle_root, tx_count, nonce, difficulty, miner address, block hash; block header signing by miner | `blockchain/block.py`; Merkle root + header hash + miner signature verified on load |
+| T1.4 ✅ | Merkle tree module with `get_proof(txid)` and `verify_proof` (SPV-style inclusion proof) | `blockchain/merkle.py`; proofs verified for odd/even tx counts |
+| T1.5 ✅ | PoW with cumulative work + difficulty retarget every N blocks using median timestamps (clamped bounds) | `blockchain/chain.py`; retarget tests; invalid difficulty rejected |
+| T1.6 ✅ | `ChainStore`: append-only `blocks.jsonl` + `chain_meta.json`, atomic write+fsync, load validation, reset, backup | `blockchain/store.py`; truncate/corrupt tail recovery tests |
+| T1.7 ✅ | Chain validation: genesis hash check, linkage, merkle, PoW target, per-tx signatures, no duplicate vote per wallet, election rules | `validate_chain(full=True)` test suite |
+| T1.8 ✅ | State replay engine `ledger.py`: rebuild voters, candidates, election status, tallies, balances/nonces from chain | `blockchain/ledger.py`; same state from replay as incremental updates |
+| T1.9 ✅ | Reorg support: `replace_chain(candidate)` chooses highest cumulative work, tie-break by lexicographic tip hash; return orphaned txs for mempool | Fork/reorg/invalid-longest-chain tests; mempool integration in Phase 2 |
 
 ## Phase 2 — P2P Network & Consensus (2–3 days)
 | ID | Task | Done when |

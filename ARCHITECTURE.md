@@ -137,12 +137,15 @@ Rules:
   "tx_count": 4,
   "difficulty": 3,
   "nonce": 192837,
-  "miner": "<wallet address of miner validator>"
+  "miner": "<wallet address of miner validator>",
+  "miner_pubkey": "<66 hex compressed pubkey>"
 }
 ```
-The block hash is `sha256(canonical_json(header))`. A block is valid if its
-hash is below the target implied by `difficulty` (leading zero bits/nibbles,
-exact scheme fixed in Phase 1). Blocks are signed by the miner key.
+The block hash is `sha256(canonical_json({"domain": "block-header", ...header}))`.
+A block is valid if its hash has `difficulty` leading zero **hex digits**
+(each unit = 4 bits, expected work = `16**difficulty`). The block body also
+carries `transactions` and `signature`; the miner signs the block hash with
+their secp256k1 key and `miner` must equal `sha256(miner_pubkey)`.
 
 ### Merkle tree
 - Leaves are transaction `txid`s.
@@ -152,13 +155,15 @@ exact scheme fixed in Phase 1). Blocks are signed by the miner key.
   merkle_root)` enables SPV-style inclusion checks exposed in the viewer API.
 
 ### Proof of Work
-- Miners search `nonce` until the header hash satisfies the difficulty target.
-- **Cumulative work** is the sum of `2**difficulty` over all blocks (or the
-  standard target/work formula); fork choice uses highest cumulative work, not
-  merely block count.
-- **Difficulty retarget** every `N` blocks using median block timestamps with
-  clamped adjustment bounds.
-- On-chain work is cheap in a demo; `MINING_DIFFICULTY` remains configurable.
+- Miners search `nonce` until the header hash has `difficulty` leading zero hex
+  digits.
+- **Cumulative work** is the sum of `16**difficulty` over all blocks; fork
+  choice uses highest cumulative work, not merely block count.
+- **Difficulty retarget** every `retarget_interval` blocks using the medians of
+  the recent and previous timestamp windows (`target_block_time`), adjusting by
+  at most ±1 per retarget and clamped to `[min_difficulty, max_difficulty]`.
+- On-chain work is cheap in a demo; difficulty remains configurable via
+  `ChainConfig` / environment.
 
 ---
 
@@ -167,6 +172,9 @@ exact scheme fixed in Phase 1). Blocks are signed by the miner key.
 The ledger is a pure function `state = replay(chain)`:
 
 - Validates genesis hash and every block.
+- The first transaction of the genesis block is a signed `genesis` transaction
+  whose payload seeds `network_id`, `election_id`, and the initial officer
+  wallet addresses (the genesis sender is also an officer).
 - Applies transactions in block order to derive:
   - registered voters and their wallet addresses/commitments
   - candidate registry
@@ -305,16 +313,17 @@ lookups, and UI speed; a `rebuild-index` command regenerates it from chain.
 ```
 blockchain/
   crypto.py        # secp256k1 ECDSA, RFC 6979, keys, addresses (Phase 0 ✓)
-  transaction.py   # typed signed transactions, canonical hashing
-  merkle.py        # merkle root, inclusion proofs
-  block.py         # block header/body, PoW, validation
-  chain.py         # chain validation, cumulative work, difficulty retarget
-  ledger.py        # deterministic state replay
-  store.py         # append-only crash-safe chain storage
-  mempool.py       # validated pending transactions
-  node.py          # node coordinator (chain + mempool + peers + miner)
-  p2p.py           # peer manager, gossip, sync client/server
-p2p/ or routes/node_routes.py  # Flask /node/* endpoints
+  codec.py         # canonical JSON, deterministic SHA-256 hashing (Phase 1 ✓)
+  transaction.py   # typed signed transactions, canonical hashing (Phase 1 ✓)
+  merkle.py        # merkle root, inclusion proofs (Phase 1 ✓)
+  block.py         # block header/body, PoW, miner signature, validation (Phase 1 ✓)
+  chain.py         # chain validation, cumulative work, retarget, fork choice (Phase 1 ✓)
+  ledger.py        # deterministic state replay and election rules (Phase 1 ✓)
+  store.py         # append-only crash-safe chain storage (Phase 1 ✓)
+  mempool.py       # validated pending transactions (Phase 2)
+  node.py          # node coordinator (chain + mempool + peers + miner) (Phase 2)
+  p2p.py           # peer manager, gossip, sync client/server (Phase 2)
+p2p/ or routes/node_routes.py  # Flask /node/* endpoints (Phase 2)
 config.py          # env-driven validated settings (Phase 0 ✓)
 officer_manager.py # multi-officer account service (Phase 0 ✓)
 utils/passwords.py # PBKDF2-HMAC-SHA256 hashing/verification (Phase 0 ✓)
