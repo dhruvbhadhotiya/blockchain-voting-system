@@ -161,7 +161,7 @@ Verification is **consistency checking**, not truth-finding. That distinction is
 
 ## 8. Reporting
 
-This is a personal portfolio/demo project without a bug bounty or formal security team. If you find a problem, please open a confidential report through GitHub's private vulnerability reporting on [`klrajput/blockchain-voting-system`](https://github.com/klrajput/blockchain-voting-system/security/advisories/new) if available, or open an issue that describes the impact without including exploit details for real deployments. Do not test against third-party systems.
+This is a personal portfolio/demo project without a bug bounty or formal security team. If you find a problem, please open an issue at [`klrajput/blockchain-voting-system/issues`](https://github.com/klrajput/blockchain-voting-system/issues) describing the impact, without including exploit details for any real deployment. Do not test against third-party systems. If GitHub private vulnerability reporting is available on the repository, prefer that for sensitive reports.
 
 ## 9. Verification checklist used for this release
 

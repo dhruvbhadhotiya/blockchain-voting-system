@@ -37,4 +37,4 @@ The archive references Python packages (Flask and related libraries) through `le
 
 ## License of this rebuild
 
-The BallotChain application, documentation, tests and original artwork are released under the [MIT License](../LICENSE) © 2026 Karan Lodhi. Third-party fonts and the archived prototype remain under their own terms.
+The BallotChain application, documentation, tests and original artwork are released under the [MIT License](../LICENSE) © 2026 Karan Lodhi. The archived prototype under `legacy/flask/` is the work of Dhruv Bhadhotiya and its preserved README declares the MIT License; it is retained for provenance and is not part of the live BallotChain application. Third-party fonts remain under the SIL Open Font License 1.1.
