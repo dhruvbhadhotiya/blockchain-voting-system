@@ -39,6 +39,19 @@ class Candidate:
 
 
 @dataclass(slots=True)
+class Officer:
+    """Represents an election officer account managed by the admin."""
+
+    id: Optional[int]
+    username: str
+    full_name: str
+    password_hash: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(slots=True)
 class ElectionState:
     """Stores the global election state."""
 
@@ -61,4 +74,4 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-__all__ = ["User", "Candidate", "ElectionState", "AuditLog", "utcnow"]
+__all__ = ["User", "Officer", "Candidate", "ElectionState", "AuditLog", "utcnow"]

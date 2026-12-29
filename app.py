@@ -19,6 +19,7 @@ from routes import (
     results_blueprint,
     voting_blueprint,
 )  # type: ignore[attr-defined]
+from officer_manager import OfficerManager
 from user_manager import UserManager
 from voting_engine import VotingEngine
 from utils.security import security_headers, generate_csrf_token, cleanup_rate_limit_storage
@@ -33,16 +34,17 @@ def create_app() -> Flask:
         SECRET_KEY=settings.secret_key,
         SESSION_COOKIE_NAME=settings.session_cookie_name,
         SESSION_TIMEOUT_MINUTES=settings.session_timeout_minutes,
-        OFFICER_USERNAME=settings.officer_username,
-        OFFICER_PASSWORD=settings.officer_password,
         ADMIN_USERNAME=settings.admin_username,
         ADMIN_PASSWORD=settings.admin_password,
+        AUTO_MINE_THRESHOLD=settings.auto_mine_threshold,
         BACKUP_DIR=settings.backups_dir,
+        SECURITY_HEADERS=settings.security_headers,
+        APP_ENV=settings.environment,
     )
 
     # Security configuration
     app.config.update({
-        'SESSION_COOKIE_SECURE': False,  # Set to True in production with HTTPS
+        'SESSION_COOKIE_SECURE': settings.session_cookie_secure,
         'SESSION_COOKIE_HTTPONLY': True,
         'SESSION_COOKIE_SAMESITE': 'Lax',
         'PERMANENT_SESSION_LIFETIME': timedelta(minutes=settings.session_timeout_minutes)
@@ -50,6 +52,7 @@ def create_app() -> Flask:
 
     database_manager = DatabaseManager(settings.database_path)
     user_manager = UserManager(database_manager)
+    officer_manager = OfficerManager(database_manager)
     blockchain = Blockchain(chain_file=settings.blockchain_path)
     voting_engine = VotingEngine(
         blockchain,
@@ -59,6 +62,7 @@ def create_app() -> Flask:
 
     app.config["DATABASE_MANAGER"] = database_manager
     app.config["USER_MANAGER"] = user_manager
+    app.config["OFFICER_MANAGER"] = officer_manager
     app.config["BLOCKCHAIN"] = blockchain
     app.config["VOTING_ENGINE"] = voting_engine
 
@@ -117,7 +121,7 @@ def create_app() -> Flask:
             except Exception as e:
                 app.logger.error(f"Cleanup task error: {e}")
     
-    if getattr(settings, 'enable_rate_limiting', True):
+    if settings.enable_rate_limiting:
         cleanup_thread = threading.Thread(target=start_cleanup_task, daemon=True)
         cleanup_thread.start()
 
@@ -128,5 +132,9 @@ def get_voting_engine(app: Flask | None = None) -> VotingEngine:
     flask_app = app or current_app
     return flask_app.config["VOTING_ENGINE"]
 
+
 if __name__ == "__main__":
-    create_app().run(debug=True)
+    import os
+
+    debug = os.getenv("FLASK_DEBUG", "0").strip().lower() in {"1", "true", "yes", "on"}
+    create_app().run(debug=debug)

@@ -51,6 +51,41 @@
         <button class="secondary" id="refresh-admin">🔄 Refresh Dashboard</button>
     </section>
 
+    <section class="card">
+        <h2>Election Officers</h2>
+        <p class="muted">Multiple officer accounts can register voters, manage candidates, control elections, and mine blocks. Only the single administrator can create, deactivate, reset, or delete officer accounts.</p>
+        <form id="officer-form" class="admin-settings-grid">
+            <label for="officer-username">
+                Username
+                <input id="officer-username" name="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_.\-]+" autocomplete="off">
+            </label>
+            <label for="officer-full-name">
+                Full name
+                <input id="officer-full-name" name="full_name" required autocomplete="off">
+            </label>
+            <label for="officer-password">
+                Password
+                <input type="password" id="officer-password" name="password" required minlength="8" autocomplete="new-password">
+            </label>
+            <button type="submit" class="primary">Create Officer</button>
+        </form>
+        <div class="table-wrapper">
+            <table class="table" id="officers-table">
+                <thead>
+                    <tr>
+                        <th>Username</th>
+                        <th>Full name</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th class="sr-only">Actions</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        <button class="secondary" id="refresh-officers">Refresh Officers</button>
+    </section>
+
     <section class="card admin-config-card">
         <h2>System Configuration</h2>
         <p class="muted">Adjust global session timeouts and auto-mining thresholds. Limits are applied immediately after saving.</p>

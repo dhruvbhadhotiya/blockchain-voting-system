@@ -1,8 +1,6 @@
 """User registration and authentication logic for Phase 2."""
 from __future__ import annotations
 
-import hashlib
-import hmac
 import secrets
 import time
 from datetime import UTC, date, datetime
@@ -10,6 +8,7 @@ from typing import Dict, Optional
 
 from blockchain.blockchain import hash_dict
 from database import DatabaseManager, User
+from utils.passwords import hash_password, verify_password
 
 
 def _validate_aadhaar_number(value: str) -> bool:
@@ -57,22 +56,11 @@ def _hash_private_key(private_key: str) -> str:
 
 
 def _hash_password(password: str) -> str:
-    salt = secrets.token_hex(16)
-    derived = hashlib.pbkdf2_hmac(
-        "sha256", password.encode("utf-8"), bytes.fromhex(salt), 100_000
-    )
-    return f"{salt}${derived.hex()}"
+    return hash_password(password)
 
 
 def _verify_password(stored_hash: str, password: str) -> bool:
-    try:
-        salt, hex_digest = stored_hash.split("$", 1)
-    except ValueError:
-        return False
-    candidate = hashlib.pbkdf2_hmac(
-        "sha256", password.encode("utf-8"), bytes.fromhex(salt), 100_000
-    ).hex()
-    return hmac.compare_digest(candidate, hex_digest)
+    return verify_password(stored_hash, password)
 
 
 class RegistrationError(Exception):

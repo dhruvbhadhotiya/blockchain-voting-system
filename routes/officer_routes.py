@@ -13,11 +13,8 @@ officer_blueprint = Blueprint("officer", __name__, url_prefix="/officer")
 
 
 def _verify_credentials(username: str, password: str) -> bool:
-    config = current_app.config
-    return (
-        username == config.get("OFFICER_USERNAME")
-        and password == config.get("OFFICER_PASSWORD")
-    )
+    officer_manager = current_app.config["OFFICER_MANAGER"]
+    return officer_manager.authenticate(username, password) is not None
 
 
 def _database():
@@ -68,7 +65,7 @@ def officer_login():
     if not _verify_credentials(username, password):
         return jsonify({"error": "Invalid officer credentials"}), HTTPStatus.UNAUTHORIZED
 
-    AuthSession.login(username, roles=["officer"])
+    AuthSession.login(username.strip().lower(), roles=["officer"])
     _audit("officer_login", "Officer signed in")
     return (
         jsonify(
