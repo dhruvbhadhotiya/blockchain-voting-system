@@ -1196,8 +1196,8 @@ main {
 }
 
 .cube-c {
-  right: 9%;
-  top: 38%;
+  right: 1%;
+  top: 30%;
   width: 86px;
   height: 86px;
   --rgb: 255, 95, 210;
@@ -4805,7 +4805,7 @@ main {
 
   .cube-a { left: 4%; top: 24%; }
   .cube-b { left: 38%; top: 6%; width: 68px; height: 68px; }
-  .cube-c { right: 4%; top: 39%; width: 64px; height: 64px; }
+  .cube-c { right: 0%; top: 24%; width: 64px; height: 64px; }
 
   .cube .f-front { transform: translateZ(39px); }
   .cube .f-back { transform: rotateY(180deg) translateZ(39px); }
