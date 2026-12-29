@@ -8,9 +8,9 @@
 
 Signed ballots. Sealed blocks. Open proof. A cryptographic election studio that runs entirely in your browser.
 
-[**Live demo →**](https://klrajput.github.io/blockchain-voting-system/) · [Security model](docs/SECURITY.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md)
+[**Live demo →**](https://klrajput.github.io/BallotChain/) · [Security model](docs/SECURITY.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md)
 
-[![CI & Pages](https://github.com/klrajput/blockchain-voting-system/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/klrajput/blockchain-voting-system/actions/workflows/pages.yml)
+[![CI & Pages](https://github.com/klrajput/BallotChain/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/klrajput/BallotChain/actions/workflows/pages.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-5ee7f7.svg)](LICENSE)
 [![Runtime dependencies: 0](https://img.shields.io/badge/runtime%20dependencies-0-8b6cff.svg)](#zero-runtime-dependencies)
 
@@ -106,7 +106,7 @@ The seeded election, voters, candidate names, votes and timestamps are **synthet
 
 ## Try it
 
-**Live:** <https://klrajput.github.io/blockchain-voting-system/>
+**Live:** <https://klrajput.github.io/BallotChain/>
 
 ### Demo identities
 
@@ -184,8 +184,8 @@ The security centre shows the same checks and the same boundary. See [`docs/SECU
 No build step, no runtime dependencies. Any static file server works.
 
 ```bash
-git clone https://github.com/klrajput/blockchain-voting-system.git
-cd blockchain-voting-system
+git clone https://github.com/klrajput/BallotChain.git
+cd BallotChain
 npm run serve          # python3 -m http.server 8097
 # open http://127.0.0.1:8097/
 ```
@@ -267,7 +267,7 @@ GitHub Pages via GitHub Actions:
 1. Push to `main`.
 2. `.github/workflows/pages.yml` runs the 38 unit tests on Node 20 and 22.
 3. On success (push to `main` only), it uploads the repository root and deploys with `actions/deploy-pages`.
-4. The site is live at <https://klrajput.github.io/blockchain-voting-system/> (static root, `.nojekyll`, no build step, no base-path configuration).
+4. The site is live at <https://klrajput.github.io/BallotChain/> (static root, `.nojekyll`, no build step, no base-path configuration).
 
 All application paths are relative, so the same files work at a domain root or a project subpath. The legacy Flask prototype is served as inert files under `/legacy/flask/`; it is not executed and has no backend.
 
