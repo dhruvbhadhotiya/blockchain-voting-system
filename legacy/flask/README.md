@@ -1,0 +1,5 @@
+> **Archived Flask prototype.** This is the original Python/Flask implementation of the Blockchain-Based Voting System: registration, roles, a pure-Python proof-of-work chain, SQLite storage and multiple portals. It is kept for provenance and is not built, tested in CI or deployed.
+>
+> The live project is now the static **BallotChain** election studio at the repository root. See the root [README](../../README.md). The original prose README is preserved as [`README.original.md`](README.original.md).
+>
+> Why it was rebuilt: the original “signature” was a SHA-256 hash of public vote fields rather than a real digital signature; the default admin/officer passwords and Flask secret were hard-coded; the chain was a local JSON file rather than an independently verifiable ledger; and login sessions were server cookies on a single SQLite instance. BallotChain replaces the fake signatures with ECDSA P-256, encrypts voter keys with AES-GCM, adds a tamper-evident audit trail, and makes the ledger verifiable from an exported file. The trade-off is that it is a browser-local demonstration, not a production election service — see the root README limits.

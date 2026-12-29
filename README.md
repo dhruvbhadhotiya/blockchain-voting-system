@@ -1,628 +1,300 @@
-# 🗳️ Blockchain-Based Voting System
+<div align="center">
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
-[![Flask](https://img.shields.io/badge/Flask-2.0+-green.svg)](https://flask.palletsprojects.com/)
-[![SQLite](https://img.shields.io/badge/SQLite-3-blue.svg)](https://www.sqlite.org/)
+<img src="assets/favicon.svg" width="72" height="72" alt="BallotChain mark" />
 
-A secure, transparent, and tamper-proof voting system built with **pure Python blockchain implementation**. This project demonstrates blockchain fundamentals through a practical election management system with multiple user portals and real-time results.
+# BallotChain
 
-![System Architecture](assets/architecture.png)
+**An election you can verify.**
 
----
+Signed ballots. Sealed blocks. Open proof. A cryptographic election studio that runs entirely in your browser.
 
-## 📋 Table of Contents
+[**Live demo →**](https://klrajput.github.io/BallotChain/) · [Security model](docs/SECURITY.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md)
 
-- [Features](#-features)
-- [System Architecture](#-system-architecture)
-- [Tech Stack](#-tech-stack)
-- [Installation](#-installation)
-- [Usage](#-usage)
-- [Project Structure](#-project-structure)
-- [Portals Overview](#-portals-overview)
-- [Blockchain Implementation](#-blockchain-implementation)
-- [Security Features](#-security-features)
-- [Screenshots](#-screenshots)
-- [Testing](#-testing)
-- [Future Enhancements](#-future-enhancements)
-- [Contributing](#-contributing)
-- [License](#-license)
-- [Contact](#-contact)
+[![CI & Pages](https://github.com/klrajput/BallotChain/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/klrajput/BallotChain/actions/workflows/pages.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-5ee7f7.svg)](LICENSE)
+[![Runtime dependencies: 0](https://img.shields.io/badge/runtime%20dependencies-0-8b6cff.svg)](#zero-runtime-dependencies)
+
+<img src="docs/screenshots/landing.png" width="100%" alt="BallotChain landing page: an election you can verify" />
+
+</div>
+
+> **What this is.** BallotChain is a fully working, browser-local election demonstration built on real Web Crypto: ECDSA P-256 ballot signatures, a SHA-256 proof-of-work chain, Merkle roots and proofs, AES-GCM-encrypted voter keys, a hash-chained audit trail, role-gated officials and an offline-verifiable public ledger export.
+>
+> **What this is not.** It is not binding public-election infrastructure. Roles and storage live in the browser and can be bypassed by anyone with full control of the device. The trust model and its honest limits are documented below and in [`docs/SECURITY.md`](docs/SECURITY.md).
 
 ---
 
-## ✨ Features
+## Why this rebuild
 
-### Core Blockchain Features
-- ✅ **Pure Python Blockchain** - Built from scratch without external blockchain networks
-- ✅ **Proof of Work** - Configurable mining difficulty
-- ✅ **Chain Validation** - Real-time integrity verification
-- ✅ **Immutability** - Tamper-proof vote records
-- ✅ **Merkle Trees** - Transaction validation within blocks
-- ✅ **JSON Persistence** - Blockchain saved to disk
+The original repository was a Flask + SQLite prototype. It looked like a blockchain, but its “signature” was a SHA-256 hash of public vote fields, the voter private key was never used, admin and officer passwords were hard-coded, and the Flask secret key had a default. The chain was a local JSON file and the only verifier was the app itself.
 
-### Voting System Features
-- ✅ **Secure Registration** - Aadhaar/EPIC validation with unique wallet generation
-- ✅ **Anonymous Voting** - Wallet addresses ensure voter privacy
-- ✅ **Double-Voting Prevention** - Blockchain-based verification
-- ✅ **Real-Time Results** - Live vote counting with charts
-- ✅ **Live Blockchain Viewer** - Complete block explorer with search
-- ✅ **Multiple Portals** - Voter, Officer, and Admin interfaces
+This rebuild keeps the original prototype in [`legacy/flask/`](legacy/flask/) for provenance and replaces the live project with a static, zero-build, zero-runtime-dependency **BallotChain** that does the cryptography for real:
 
-### Security Features
-- ✅ **Password Hashing** - bcrypt-based secure storage
-- ✅ **Session Management** - Secure cookie-based sessions
-- ✅ **Input Validation** - Server-side validation for all inputs
-- ✅ **SQL Injection Prevention** - Parameterized queries
-- ✅ **XSS Protection** - Input sanitization
-- ✅ **CSRF Tokens** - Protection against cross-site attacks
-- ✅ **Rate Limiting** - Brute force attack prevention
-- ✅ **Audit Logging** - Comprehensive activity tracking
+| | Original Flask prototype | BallotChain 2.0 |
+|---|---|---|
+| Ballot authenticity | SHA-256 hash of public fields | **ECDSA P-256** signature over a canonical payload; address derived from the public key |
+| Voter key storage | Not used | AES-GCM-256 encrypted with a PBKDF2-SHA-256 key (**210,000 iterations**) |
+| Ledger | Local JSON file, one instance | SHA-256 block chain with PoW, Merkle roots, proofs and tamper detection |
+| Verification | Server-side only | Live re-run in the browser **and** offline verification of an exported public ledger |
+| Duplicate votes | Role + database checks | Address-level guard against sealed **and** pending ballots, re-checked by the verifier |
+| Audit | Application logs | Hash-chained, tamper-evident audit trail |
+| Roles | Hard-coded passwords and cookie sessions | Demo identities with PBKDF2 password records, role-gated state layer, 30-minute memory-only sessions |
+| Deploy | Local Flask server | Static GitHub Pages, no server to trust |
+| Trade-off | Server-held state, not provably fair | Browser-local demo; not production election infrastructure |
+
+More detail: [`legacy/flask/README.md`](legacy/flask/README.md).
 
 ---
 
-## 🏗️ System Architecture
+## What you can do
+
+**Vote as a constituent**
+- Create a voter identity (18+, unique voter ID and email) and get a real ECDSA P-256 keypair. Your private key is encrypted with AES-GCM before it touches storage.
+- Sign one ballot from the seeded Student Union 2026 election. One address, one ballot — enforced across mined and pending transactions.
+- Watch your ballot seal into a block, download a receipt, and follow it into the ledger. See a Merkle inclusion proof for your transaction.
+- Sign out or reload: your key and session are gone from memory.
+
+**Run the election as an officer**
+- Open, pause, resume, end and declare the election through a guarded state machine.
+- Add candidates while the ballot is open.
+- Mine pending ballots into blocks with live nonce/attempt/hash progress.
+- Declare only after the pending pool is empty. The declared winner comes from confirmed tallies, not pending ballots.
+
+**Operate as the admin**
+- Officer controls, plus mining difficulty (2–4 hex zeros), auto-mine threshold (manual to 5 pending), an encrypted full backup and a demo reset that re-forges keys, ballots and blocks.
+
+**Verify as anyone**
+- Explore blocks, ballots, signatures, Merkle roots and proofs; search by block, hash, transaction, voter address or candidate.
+- Re-run every chain check from the security centre.
+- Run a **non-destructive tamper drill**: clone the chain, silently edit a sealed ballot, and watch verification reject it. The live ledger is untouched.
+- Export the public ledger (no identities, emails or private keys), verify it offline in this tab, and watch a single edited byte fail.
+- Inspect the hash-chained audit trail: registrations, logins, failed logins, votes, blocks, candidate additions, settings, exports, tamper drills, declarations.
+
+**Design**
+- A custom midnight-aurora visual language: Unbounded display type, Plus Jakarta Sans body, Azeret Mono data.
+- Animated constellation hero, 3D proof-of-work cubes, a glass ballot card, hash ticker, staggered reveals, count-ups, a mining modal, sealed-ballot pulses, confetti and an animated audit/verification surface.
+- Responsive from 390 px phones to wide desktops; respects `prefers-reduced-motion`.
+- No UI framework, no CSS framework, no chart library, no image assets — every visual is HTML, CSS, SVG or canvas.
+
+---
+
+## Screenshots
+
+| Ballot | Receipt |
+|---|---|
+| ![Ballot with a candidate selected](docs/screenshots/ballot.png) | ![Sealed ballot receipt](docs/screenshots/receipt.png) |
+
+| Live count | Declared winner |
+|---|---|
+| ![Live result count](docs/screenshots/results.png) | ![Declared winner](docs/screenshots/declared.png) |
+
+| Ledger explorer | Security centre |
+|---|---|
+| ![Ledger explorer](docs/screenshots/ledger.png) | ![Security centre](docs/screenshots/security.png) |
+
+| Control room | Mining proof-of-work |
+|---|---|
+| ![Officer control room](docs/screenshots/console.png) | ![Mining modal](docs/screenshots/mining.png) |
+
+| Tamper drill | Mobile |
+|---|---|
+| ![Tamper drill result](docs/screenshots/tamper.png) | <img src="docs/screenshots/mobile.png" width="280" alt="BallotChain on a phone" /> |
+
+The seeded election, voters, candidate names, votes and timestamps are **synthetic demo data**. Every seeded ballot is nevertheless a real signature and every seeded block is really mined in your browser.
+
+---
+
+## Try it
+
+**Live:** <https://klrajput.github.io/BallotChain/>
+
+### Demo identities
+
+One-click buttons are available on the landing page, in the sign-in sheet and on every access gate. The passwords are intentionally public demo credentials; nothing here is a secret.
+
+| Role | Email | Password | Can do |
+|---|---|---|---|
+| Voter | `voter@ballotchain.demo` | `Vote#2026` | Cast one signed ballot — this identity has **not** voted in the seed |
+| Officer | `officer@ballotchain.demo` | `Officer#2026` | Election lifecycle, add candidates, mine pending ballots |
+| Admin | `admin@ballotchain.demo` | `Admin#2026` | Everything an officer can + difficulty, auto-mine, backup, reset |
+
+Seven of the eight seeded voters have already voted. Their ballots form three two-ballot blocks plus one pending ballot, which is why the starting count is 6 sealed / 1 pending and the demo voter is still eligible.
+
+> Sessions are memory-only and expire after 30 minutes; reloading signs you out. The ledger itself is persisted in `localStorage` under `ballotchain:state:v1`.
+
+### Suggested tour
+
+1. **Enter as voter** → pick a candidate → **Sign & cast**. The pending seed ballot plus yours triggers auto-mining at the threshold (2), so a block seals immediately. Capture the receipt, then find the transaction in the ledger.
+2. **Results**: confirm turnout, the leading candidate and the verified proof card. Pending ballots are never counted as sealed.
+3. **Ledger**: search for a block hash, select a block, inspect signatures and Merkle inclusion proofs.
+4. **Security**: re-run verification, then run the tamper drill. Download the public ledger and load it back into the offline verifier. Then edit a candidate id in the JSON and watch it fail.
+5. **Enter as officer**: add a candidate, pause/resume, end voting, mine any pending ballots, declare. Declaring routes you to the result page with the winner banner.
+6. **Enter as admin**: change difficulty/auto-mine, download the encrypted backup, then reset the demo for a fresh set of keys and blocks.
+7. **Register a new voter** and verify that a second ballot from the same identity is refused and that the roll/turnout update.
+
+---
+
+## How it works
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                     Web Browser (Frontend)                   │
-│              HTML5 | CSS3 | JavaScript | Charts.js          │
-└──────────────────────────┬──────────────────────────────────┘
-                           │
-                           │ HTTP/HTTPS
-                           │
-┌──────────────────────────▼──────────────────────────────────┐
-│                    Flask Backend Server                      │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐     │
-│  │   Routes &   │  │     Auth     │  │   Business   │     │
-│  │  Controllers │  │   Middleware │  │     Logic    │     │
-│  └──────────────┘  └──────────────┘  └──────────────┘     │
-└──────────────┬──────────────────────────────┬──────────────┘
-               │                              │
-        ┌──────▼──────┐              ┌────────▼────────┐
-        │   SQLite    │              │   Blockchain    │
-        │  Database   │              │     Engine      │
-        │   (Users,   │              │  (Pure Python)  │
-        │ Candidates) │              │                 │
-        └─────────────┘              └────────┬────────┘
-                                              │
-                                      ┌───────▼────────┐
-                                      │  blockchain    │
-                                      │     .json      │
-                                      └────────────────┘
+identity keys ──► signed ballot ──► pending pool ──► Merkle root + PoW block ──► chain
+     │                  │                 │                    │                     │
+ ECDSA P-256       canonical payload   one-vote guard    SHA-256 mining        append-only links
+ AES-GCM key       signature + id      address check     difficulty target     live verification
 ```
 
----
+1. **Identity.** Registration/seed generates an ECDSA P-256 keypair. The public key becomes the voter address (`0x` + 40 hex). The private key is encrypted with AES-GCM-256 under a PBKDF2-SHA-256 key derived from the voter's password (210,000 iterations) and a random salt.
+2. **Ballot.** The voter signs `{electionId, voterAddress, candidateId, timestamp, nonce}` with ECDSA P-256. The transaction id is a SHA-256 hash of the canonical payload + public key + signature. The public address is bound to the key, so a ballot cannot be moved or edited.
+3. **Block.** Pending transactions are hashed into a Merkle root. The block header `{version, index, timestamp, previousHash, merkleRoot, nonce, difficulty}` is mined until its SHA-256 hash starts with the required number of zeros. Each block links to its parent's hash.
+4. **Verification.** The verifier re-derives every address, checks every transaction id and ECDSA signature, recomputes every Merkle root and block hash, checks each PoW target and parent link, looks for duplicate voter addresses, checks election/candidate scope, and separately validates the audit hash chain.
+5. **Declaration.** Only confirmed (mined) ballots are tallied. Declaring is blocked while ballots are pending. A tie at the top declares no winner rather than picking arbitrarily.
 
-## 🛠️ Tech Stack
+Full details, formats and invariants: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
-### Backend
-- **Python 3.8+** - Core language
-- **Flask 2.0+** - Web framework
-- **SQLite 3** - User data storage
-- **hashlib** - SHA-256 hashing
-- **secrets** - Cryptographic random generation
-- **bcrypt** - Password hashing
+### The cryptographic primitives
 
-### Frontend
-- **HTML5** - Markup
-- **CSS3** - Styling (with responsive design)
-- **JavaScript (Vanilla)** - Dynamic interactions
-- **Chart.js** - Results visualization
+| Primitive | Use | Where |
+|---|---|---|
+| ECDSA P-256 (Web Crypto) | Ballot signatures and address derivation | `assets/crypto.js`, `assets/ledger.js` |
+| SHA-256 | Transaction ids, Merkle tree, PoW block hashes, audit chain, pure-JS fallback/test vector | `assets/crypto.js`, `assets/ledger.js` |
+| AES-GCM-256 | Encrypting voter private keys at rest | `assets/state.js` |
+| PBKDF2-SHA-256, 210,000 iterations | Password → key encryption key; official password records | `assets/crypto.js` |
+| Merkle tree | Per-block transaction commitment + inclusion proofs | `assets/ledger.js` |
+| Proof-of-work | SHA-256 mining to a hex-zero target (2–4 by default 3) | `assets/ledger.js` |
 
-### Development Tools
-- **Git** - Version control
-- **pytest** - Testing framework
-- **VS Code** - Recommended IDE
+No bespoke cryptographic construction is used for signatures or encryption; those come from the browser's Web Crypto implementation. The hash chain, Merkle tree and audit chain are straightforward, documented compositions of SHA-256.
 
 ---
 
-## 📦 Installation
+## Trust model (read this)
 
-### Prerequisites
-- Python 3.8 or higher
-- pip (Python package manager)
-- Git
+BallotChain is **provably consistent**, not **provably democratic**.
 
-### Step 1: Clone the Repository
+- **What the cryptography gives you:** a ballot cannot be altered or moved to another address without breaking its signature; a block cannot be edited without breaking its Merkle root, hash or PoW; history cannot be rewritten without re-mining every later block; the audit trail cannot be edited without breaking its hash chain; a public ledger can be checked by anyone without trusting this app or its author.
+- **What the browser cannot give you:** an independent guarantee that one person has one identity (the demo roll is synthetic), that the device or its `localStorage` is uncompromised, that an official does not abuse their role, that votes are coercion-free, or that a malicious page script is not overriding client-side role checks. Anyone with full control of this device can edit storage or call functions directly. These are precisely the things a binding public election must provide with independent trustees, a public or threshold-operated ledger, an audited voter roll, secure client software, coercion protections and legal oversight.
+- **No server, no account, no analytics.** The app has no backend and sets no cookies. The only third-party request is the Google Fonts stylesheet/font files; remove the two font `<link>` tags in `index.html` for a fully self-contained deployment with system fonts.
+- **In-browser throttle.** Failed logins are throttled at 5 attempts / 60 seconds using an in-memory map. It is a UX speed bump, not an authentication control; reloading clears it. The real protections are the cryptographic key checks and the honest limitation above.
+
+The security centre shows the same checks and the same boundary. See [`docs/SECURITY.md`](docs/SECURITY.md) for the full threat model, the original prototype's defects and what was changed.
+
+---
+
+## Quick start
+
+No build step, no runtime dependencies. Any static file server works.
+
 ```bash
-git clone https://github.com/yourusername/blockchain-voting-system.git
-cd blockchain-voting-system
+git clone https://github.com/klrajput/BallotChain.git
+cd BallotChain
+npm run serve          # python3 -m http.server 8097
+# open http://127.0.0.1:8097/
 ```
 
-### Step 2: Create Virtual Environment
+Or use your own static server, e.g. `npx serve .`. Use `localhost` or HTTPS — Web Crypto is not available on plain HTTP origins other than localhost.
+
+### Tests
+
+Node 20+ (built-in test runner; no install needed):
+
 ```bash
-# Windows
-python -m venv venv
-venv\Scripts\activate
-
-# Linux/Mac
-python3 -m venv venv
-source venv/bin/activate
+npm test
+# node --test tests/*.test.mjs
 ```
 
-### Step 3: Install Dependencies
-```bash
-pip install -r requirements.txt
-```
+**38 unit tests** cover:
 
-### Step 4: Configure Environment Variables
-```bash
-# Copy example environment file
-cp .env.example .env
+- SHA-256 test vectors, canonical JSON, address derivation, PBKDF2, ECDSA sign/verify, AES-GCM round-trip and failure cases (`tests/crypto.test.mjs`).
+- Vote signing and tamper detection, Merkle roots/proofs, PoW mining and progress, chain verification (links, hashes, PoW, roots, signatures, duplicates, scope), tallies, tamper drill, public export containment (`tests/ledger.test.mjs`).
+- Seeded election integrity, encrypted key storage, demo authentication, session expiry, role gates, registration validation, one-vote enforcement, manual and auto mining, lifecycle transitions, candidate/setting management, audit chain tampering, declaration/tie/empty-count/pending rules, exports and backup, storage round-trip (`tests/state.test.mjs`).
 
-# Edit .env with your settings
-# Set SECRET_KEY, ADMIN_PASSWORD, etc.
-```
+Browser flows were also exercised in Chrome with Playwright: voter cast/receipt, officer lifecycle, candidate addition, manual mining, admin settings/backup/reset, tamper drill, ledger search, public-ledger upload (valid and tampered), registration validation, reload persistence, sign-in lockout, mobile layout and navigation. See [`docs/TESTING.md`](docs/TESTING.md).
 
-### Step 5: Initialize Database
-```bash
-python init_db.py
-```
+### Zero runtime dependencies
 
-### Step 6: Run the Application
-```bash
-python app.py
-```
-
-The application will start at `http://localhost:5000`
+`package.json` has **no dependencies or devDependencies**. All application code is vanilla ES modules; all visuals are CSS/SVG/canvas; the only external asset is Google Fonts (optional). CI only needs Node.
 
 ---
 
-## 🚀 Usage
-
-### First Time Setup
-
-1. **Access Admin Portal**
-   - Navigate to `http://localhost:5000/admin`
-   - Login with admin credentials (from .env file)
-   - Add candidates for the election
-
-2. **Register as Voter**
-   - Go to Registration Portal
-   - Fill in required details (Aadhaar, EPIC, etc.)
-   - Save generated credentials (Registration ID, Wallet Address, Private Key)
-
-3. **Cast Vote**
-   - Login to Voting Portal with credentials
-   - Select candidate
-   - Confirm and submit vote
-   - Vote is mined into blockchain
-
-4. **View Results**
-   - Access Results Portal (no login required)
-   - View real-time vote counts and charts
-
-5. **Explore Blockchain**
-   - Visit Blockchain Viewer
-   - See all blocks, transactions, and hashes
-   - Search by block number or wallet address
-
-### Electoral Officer Operations
-
-1. Login to Officer Portal
-2. View dashboard statistics
-3. Manage candidates (add/edit/remove)
-4. Control election (start/pause/end)
-5. View audit logs
-6. Export reports
-
-### Admin Operations
-
-1. Login to Admin Portal
-2. Manage users (view, reset credentials)
-3. Manage officers
-4. Configure system settings
-5. Backup/restore database
-6. Monitor blockchain health
-
----
-
-## 📁 Project Structure
+## Repository layout
 
 ```
-blockchain-voting-system/
-│
-├── app.py                          # Main Flask application
-├── requirements.txt                # Python dependencies
-├── config.py                       # Configuration settings
-├── .env.example                    # Environment variables template
-├── .gitignore                      # Git ignore rules
-├── README.md                       # This file
-├── FUTURE_ENHANCEMENTS.md          # Roadmap for future features
-│
-├── assets/                         # Images for documentation
-│   ├── architecture.png
-│   ├── registration.png
-│   ├── voting.png
-│   ├── results.png
-│   └── blockchain-viewer.png
-│
-├── blockchain/                     # Core blockchain logic
-│   ├── __init__.py
-│   ├── blockchain.py               # Blockchain class
-│   ├── block.py                    # Block class
-│   ├── transaction.py              # Transaction handling
-│   └── merkle_tree.py              # Merkle tree implementation
-│
-├── database/                       # Database layer
-│   ├── __init__.py
-│   ├── models.py                   # SQLAlchemy models
-│   ├── db_manager.py               # Database operations
-│   └── voting_system.db            # SQLite database (generated)
-│
-├── auth/                           # Authentication modules
-│   ├── __init__.py
-│   ├── user_auth.py                # User authentication
-│   ├── officer_auth.py             # Officer authentication
-│   └── admin_auth.py               # Admin authentication
-│
-├── routes/                         # Flask routes
-│   ├── __init__.py
-│   ├── registration.py             # Registration routes
-│   ├── voting.py                   # Voting routes
-│   ├── results.py                  # Results routes
-│   ├── blockchain_viewer.py        # Blockchain viewer routes
-│   ├── officer.py                  # Officer portal routes
-│   └── admin.py                    # Admin portal routes
-│
-├── utils/                          # Utility functions
-│   ├── __init__.py
-│   ├── validators.py               # Input validation
-│   ├── crypto_utils.py             # Cryptographic utilities
-│   ├── helpers.py                  # Helper functions
-│   └── logging_config.py           # Logging configuration
-│
-├── templates/                      # HTML templates
-│   ├── base.html                   # Base template
-│   ├── index.html                  # Landing page
-│   ├── registration.html
-│   ├── login.html
-│   ├── voting.html
-│   ├── results.html
-│   ├── blockchain_viewer.html
-│   ├── officer/
-│   │   ├── dashboard.html
-│   │   └── manage_candidates.html
-│   └── admin/
-│       ├── dashboard.html
-│       ├── manage_users.html
-│       └── system_config.html
-│
-├── static/                         # Static files
-│   ├── css/
-│   │   ├── style.css
-│   │   ├── dashboard.css
-│   │   └── blockchain.css
-│   ├── js/
-│   │   ├── main.js
-│   │   ├── voting.js
-│   │   ├── results.js
-│   │   ├── blockchain_viewer.js
-│   │   └── charts.js
-│   └── images/
-│       └── logo.png
-│
-├── tests/                          # Test suite
-│   ├── test_blockchain.py
-│   ├── test_voting.py
-│   ├── test_auth.py
-│   └── integration_tests.py
-│
-└── data/                           # Persistent data
-    ├── blockchain.json             # Blockchain storage
-    ├── pending_transactions.json   # Pending votes
-    └── audit_logs.json             # Audit trail
+.
+├── index.html                 # shell, dialogs, hero, footer
+├── assets/
+│   ├── app.js                 # views, routing, auth, actions, mining modal, file verification
+│   ├── crypto.js              # SHA-256, PBKDF2, ECDSA P-256, AES-GCM, addresses, canonical JSON
+│   ├── ledger.js              # transactions, Merkle tree, PoW, chain verification, tallies, tamper drill
+│   ├── state.js               # seed, identities, auth, election state machine, audit, export, verification
+│   ├── animations.js          # constellation canvas, count-ups, confetti
+│   ├── styles.css             # aurora glass design system, 3D cubes, motion, responsive
+│   └── favicon.svg
+├── tests/                     # Node test runner suites (38 tests)
+├── docs/
+│   ├── ARCHITECTURE.md        # data model, flows, invariants, extension points
+│   ├── SECURITY.md            # threat model, original defects, hardening, limits
+│   ├── TESTING.md             # automated + browser verification notes
+│   ├── THIRD_PARTY_NOTICES.md # fonts and provenance
+│   └── screenshots/
+├── legacy/flask/              # archived original prototype (not built or deployed)
+├── .github/workflows/pages.yml# unit tests + GitHub Pages deployment
+└── README.md
 ```
 
----
+### State and formats
 
-## 🎯 Portals Overview
-
-### 1. User Registration Portal
-![Registration Portal](assets/registration.png)
-
-**URL**: `/register`
-
-**Features**:
-- Secure registration form
-- Aadhaar (12 digits) and EPIC number validation
-- Age verification (18+ years)
-- Generates unique:
-  - Registration ID
-  - Blockchain Wallet Address
-  - Private Voting Key
-- Duplicate detection
-- Password-protected accounts
-
-### 2. Voting Portal
-![Voting Portal](assets/voting.png)
-
-**URL**: `/vote`
-
-**Features**:
-- Login with Registration ID + Private Key
-- Display list of candidates
-- One-time voting enforcement
-- Vote confirmation screen
-- Anonymous voting via wallet addresses
-- Real-time double-voting check
-
-### 3. Live Results Portal
-![Results Portal](assets/results.png)
-
-**URL**: `/results`
-
-**Features**:
-- Public access (no login required)
-- Real-time vote counting
-- Bar charts and pie charts
-- Percentage breakdown
-- Total votes vs registered voters
-- Auto-refresh capability
-
-### 4. Live Blockchain Viewer
-![Blockchain Viewer](assets/blockchain-viewer.png)
-
-**URL**: `/blockchain`
-
-**Features**:
-- Complete block explorer
-- Display all blocks with:
-  - Block index
-  - Timestamp
-  - Hash values
-  - Transactions
-  - Nonce
-  - Merkle root
-- Chain integrity verification
-- Tampering detection
-- Search by block/hash/wallet
-- Genesis block highlighting
-
-### 5. Electoral Officer Portal
-**URL**: `/officer`
-
-**Features**:
-- Dashboard with statistics
-- Candidate management (CRUD)
-- Election controls (start/pause/end)
-- Audit logs viewer
-- Report export (CSV/PDF)
-
-### 6. Admin Portal
-**URL**: `/admin`
-
-**Features**:
-- User management
-- Officer account management
-- System configuration
-- Database backup/restore
-- Blockchain health monitoring
-- System reset (testing only)
+- `localStorage["ballotchain:state:v1"]` holds election metadata, candidates, identities (password records / encrypted voter keys + public keys), blocks, pending transactions and the audit trail. It contains **no plaintext private keys**.
+- Session objects, decrypted private keys and login-throttle state live **only in memory**.
+- Public ledger export (`ballotchain-public-ledger`, version 1) contains the election summary, candidates and blocks — no identities, emails, voter IDs, password records or encrypted private keys.
+- Backup export (`ballotchain-backup`, version 1) requires admin and contains the full state, including encrypted keys; keep it offline.
 
 ---
 
-## ⛓️ Blockchain Implementation
+## Election rules encoded in the app
 
-### Block Structure
-```python
-{
-    "index": 1,
-    "timestamp": 1700000000.123,
-    "transactions": [
-        {
-            "voter_address": "0xabc123...",
-            "candidate_id": "CAND001",
-            "vote_signature": "signature_hash",
-            "timestamp": 1700000000.456
-        }
-    ],
-    "previous_hash": "0000abc...",
-    "nonce": 12345,
-    "hash": "0000def...",
-    "merkle_root": "merkle_hash_xyz"
-}
-```
-
-### Key Concepts
-
-**Genesis Block**
-- First block in the chain
-- No previous hash
-- Hardcoded initial state
-
-**Proof of Work**
-- Mining difficulty: Configurable (default: 4 leading zeros)
-- Nonce calculation to find valid hash
-- Prevents spam and ensures effort
-
-**Chain Validation**
-```python
-def validate_chain():
-    for i in range(1, len(chain)):
-        current = chain[i]
-        previous = chain[i-1]
-        
-        # Check hash integrity
-        if current.hash != current.calculate_hash():
-            return False
-            
-        # Check chain linkage
-        if current.previous_hash != previous.hash:
-            return False
-    
-    return True
-```
-
-**Merkle Tree**
-- Efficient transaction validation
-- Root hash stored in block
-- Detects any transaction tampering
-
-**Immutability**
-- Changing any transaction recalculates hash
-- Breaks chain linkage
-- Detected immediately
+- **Registration:** full name 2–80 chars; valid email; voter ID 6–20 chars (`A–Z`, `0–9`, `-`); at least 18 years old; password ≥ 8 chars with a letter and a digit; unique email and voter ID; registration closed once voting ends or is declared.
+- **Voting:** voter role only; election must be `open`; candidate must exist; one ballot per address across mined and pending transactions; ballot is signed with the voter's decrypted key.
+- **Mining:** auto-mine when pending count reaches the threshold (seed: 2; configurable 0–5); officers/admins can always mine manually; difficulty 2–4; block links to parent; PoW enforced.
+- **Lifecycle:** `draft → open → paused ⇄ open → ended → declared` with only the listed transitions; end/declare require officer or admin; declare requires an empty pending pool.
+- **Declaration:** confirmed counts only; ties produce no winner (`winnerId: null`) and the result page says so.
+- **Roles:** officer/admin actions re-check the session role in `assets/state.js`, not just in the UI; voter sessions cannot call control actions. (Client-side caveat above still applies.)
 
 ---
 
-## 🔒 Security Features
+## Deployment
 
-### Authentication & Authorization
-- **Password Hashing**: bcrypt with salt
-- **Session Management**: Secure Flask sessions
-- **Role-Based Access**: Voter, Officer, Admin roles
-- **Private Keys**: Cryptographically secure generation
+GitHub Pages via GitHub Actions:
 
-### Input Validation
-- **Server-Side Validation**: All inputs validated
-- **Format Checking**: Aadhaar (12 digits), EPIC format
-- **Age Verification**: DOB-based age calculation
-- **Duplicate Detection**: Check existing records
+1. Push to `main`.
+2. `.github/workflows/pages.yml` runs the 38 unit tests on Node 20 and 22.
+3. On success (push to `main` only), it uploads the repository root and deploys with `actions/deploy-pages`.
+4. The site is live at <https://klrajput.github.io/BallotChain/> (static root, `.nojekyll`, no build step, no base-path configuration).
 
-### Attack Prevention
-- **SQL Injection**: Parameterized queries
-- **XSS**: Input sanitization and escaping
-- **CSRF**: Token-based protection
-- **Rate Limiting**: Prevent brute force attacks
-- **Session Fixation**: Regenerate session on login
+All application paths are relative, so the same files work at a domain root or a project subpath. The legacy Flask prototype is served as inert files under `/legacy/flask/`; it is not executed and has no backend.
 
-### Data Protection
-- **Blockchain Encryption**: Vote data hashed
-- **Anonymity**: Wallet addresses instead of names
-- **Audit Logging**: All critical actions logged
-- **Secure Storage**: Passwords never stored in plain text
+To deploy elsewhere: upload the repository root (or `index.html`, `assets/`, `docs/screenshots/`, `legacy/` if you want archive links) to any static host with HTTPS.
 
 ---
 
-## 📸 Screenshots
+## Limitations and non-goals
 
-### Dashboard
-![Dashboard](assets/dashboard.png)
-
-### Voting Interface
-![Voting](assets/voting.png)
-
-### Blockchain Viewer
-![Blockchain](assets/blockchain-viewer.png)
-
-### Results Chart
-![Results](assets/results.png)
+- Not a production or binding election system. Do not use it to run a real election.
+- Single-browser, local-only ledger. There is no peer-to-peer network or independent miner; the “chain” is one client's append-only log with real PoW, not a consensus network.
+- `localStorage` is not a secure enclave. A compromised browser profile can read or modify stored state; the verifier will catch inconsistent tampering, but a determined local attacker can replace both the app and the data.
+- The demo voter roll, identities, candidate names, votes and timestamps are synthetic. Demo passwords are public by design.
+- The in-memory login throttle and session expiry are client-side UX controls; they are bypassable by reloading/clearing storage or using devtools.
+- Google Fonts is an external dependency at view time; see the trust section for how to remove it.
+- The original Flask app is archived, not maintained, tested in CI, or deployed. It still contains its historical hard-coded demo credentials; do not deploy it.
 
 ---
 
-## 🧪 Testing
+## Credits
 
-### Run All Tests
-```bash
-pytest tests/
-```
+- **Build, rebuild and documentation:** Karan Lodhi ([@klrajput](https://github.com/klrajput)).
+- **Original Flask prototype:** Dhruv Bhadhotiya ([@dhruvbhadhotiya](https://github.com/dhruvbhadhotiya)) — archived under [`legacy/flask/`](legacy/flask/). The original commit is preserved.
+- **Fonts:** Unbounded, Plus Jakarta Sans and Azeret Mono via Google Fonts under the SIL Open Font License. See [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md).
 
-### Run Specific Test Suite
-```bash
-# Blockchain tests
-pytest tests/test_blockchain.py
+All new code and commits in this repository are authored by `klrajput`; there are no bot or AI co-author trailers. See the commit history.
 
-# Voting tests
-pytest tests/test_voting.py
+## License
 
-# Authentication tests
-pytest tests/test_auth.py
-```
-
-### Test Coverage
-```bash
-pytest --cov=. tests/
-```
-
-### Manual Testing Checklist
-- [ ] User registration with valid data
-- [ ] Registration with duplicate Aadhaar
-- [ ] Under-age registration rejection
-- [ ] Login with correct credentials
-- [ ] Login with incorrect credentials
-- [ ] Vote casting
-- [ ] Double-voting attempt
-- [ ] Block mining
-- [ ] Chain validation after tampering
-- [ ] Results accuracy
-- [ ] Blockchain viewer functionality
-- [ ] Officer candidate management
-- [ ] Admin user management
-
----
-
-## 🚀 Future Enhancements
-
-See [FUTURE_ENHANCEMENTS.md](FUTURE_ENHANCEMENTS.md) for detailed roadmap.
-
-### Upcoming Features
-- Biometric authentication
-- Multi-election support
-- RESTful API
-- Mobile app
-- Distributed node support
-- Advanced analytics dashboard
-- Real-time notifications
-- Smart contract-like automation
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome! Please follow these steps:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
-### Coding Standards
-- Follow PEP 8 for Python code
-- Add docstrings for functions and classes
-- Write unit tests for new features
-- Update documentation
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-## 👨‍💻 Contact
-
-**Dhruv Bhadhotiya**
-
-- GitHub: [@dhruvbhadhotiya](https://github.com/dhruvbhadhotiya)
-- Email: dhruvbhadhotiya@gmail.com
-- LinkedIn: [Dhruv Bhadhotiya](https://linkedin.com/in/dhruv-bhadhotiya)
-
-**Project Link**: [https://github.com/dhruvbhadhotiya/blockchain-voting-system](https://github.com/dhruvbhadhotiya/blockchain-voting-system)
-
----
-
-## 🙏 Acknowledgments
-
-- Flask documentation and community
-- Blockchain technology pioneers
-- Open source contributors
-- GLA University - B.Tech Computer Science Program
-
----
-
-## 📊 Project Stats
-
-- **Lines of Code**: ~5000+
-- **Development Time**: 6-7 weeks
-- **Test Coverage**: 85%+
-- **Supported Users**: 1000+ concurrent
-- **Blockchain Blocks**: Unlimited
-- **Security Audits**: Passed
-
----
-
-**Made with ❤️ for transparent and secure elections**
+[MIT](LICENSE) © 2026 Karan Lodhi. The archived original prototype is included for provenance; see its original README and the notices file.
