@@ -192,64 +192,120 @@ lookups, and UI speed; a `rebuild-index` command regenerates it from chain.
 
 ---
 
-## 6. Network & Consensus (`p2p/`)
+## 6. Network & Consensus (`blockchain/p2p.py`, `blockchain/node.py`, `blockchain/mempool.py`)
 
-### Node identity
-- Each node has a persistent validator keypair (`data/node_key.json`,
-  gitignored). `node_id` is its wallet address.
-- Peers are configured via `PEERS` env var (`http://host:port,...`).
-- Internal endpoints are guarded by a shared network token / HMAC handshake.
+### Node identity (`blockchain/p2p.py`) — Phase 2 ✓
+- Each node has a persistent validator keypair at `<NODE_DATA_DIR>/node_key.json`
+  (gitignored, written atomically with restricted permissions where supported).
+  `NODE_DATA_DIR` defaults to the parent of `BLOCKCHAIN_PATH` (`data/`).
+- `node_id` is the wallet address (`sha256(compressed pubkey)`). On restart the
+  stored key is validated against its address/public key and reused, so the
+  identity survives restarts. Node chain state lives in
+  `<NODE_DATA_DIR>/chain/` (`blocks.jsonl` + `chain_meta.json`).
+- Peers are configured via the `PEERS` env var (`http://host:port,...`).
+- **Request auth:** every `/node/*` request is HMAC-SHA256 signed with the
+  shared `NETWORK_TOKEN` over `METHOD \n path?query \n timestamp \n
+  sha256(body)`. Headers: `X-Node-Id`, `X-Node-Timestamp`,
+  `X-Node-Signature`. Signatures use constant-time comparison; timestamps
+  outside a 300 s skew window are rejected with `401`. If `NETWORK_TOKEN` is
+  omitted, a random ephemeral token is generated for single-node dev use
+  (logged as a warning); cluster nodes must set the same token.
 
-### Internal node API
+### Internal node API (`routes/node_routes.py`) — Phase 2 ✓
 | Endpoint | Direction | Purpose |
 |---|---|---|
-| `GET /node/status` | peer → node | tip hash, height, cumulative work, peer count |
-| `GET /node/chain?from=N` | peer → node | fetch block headers/blocks from height |
-| `POST /node/blocks` | peer → node | submit a candidate block or chain segment |
-| `POST /node/transactions` | peer → node | submit a signed transaction |
+| `GET /node/status` | peer → node | node id, network id, tip hash, height, cumulative work, difficulty, mempool size, peers, stats |
+| `GET /node/chain?from=N&limit=M` | peer → node | paginated blocks from height `N` (capped by `max_blocks_per_message`) |
+| `POST /node/blocks` | peer → node | submit `{"block": ...}` or `{"blocks": [...]}` (full chain or contiguous segment); known peers only |
+| `POST /node/transactions` | peer → node | submit a signed transaction (`{"transaction": ...}` or bare tx object) |
 | `GET /node/transactions` | peer → node | fetch mempool contents |
-| `POST /node/peers/register` | peer → node | exchange peer addresses |
+| `GET /node/peers` | peer → node | peer records, backoff state, known node IDs |
+| `POST /node/peers/register` | peer → node | exchange peer identity/address (`node_id` must match authenticated sender) |
 
-### Gossip and sync
-- New valid transactions are broadcast to peers (`POST /node/transactions`);
-  duplicates are deduped by `txid`.
-- Mined blocks are broadcast immediately; peers validate before accepting.
-- On startup and periodically, nodes pull peer chains and adopt a chain with
-  strictly higher cumulative work after full validation.
+All endpoints require valid node HMAC auth; request bodies are rejected with
+`413` above `max_request_bytes` (2 MiB default). `/node/blocks` returns `403`
+for authenticated nodes that are not known peers, `400` for malformed/invalid
+data, and `202` when accepted.
+
+### Peer manager, gossip and sync
+- `PeerManager` tracks configured peers plus dynamically registered ones with
+  per-peer health (`consecutive_failures`, `next_attempt_at` exponential
+  backoff, `last_error`), and maps peer node IDs to URLs so block submissions
+  are accepted only from known peers.
+- On sync ticks the node announces itself (`POST /node/peers/register`,
+  best-effort) and calls `GET /node/status` on eligible peers. If a peer has
+  higher cumulative work (or equal work with a lexicographically smaller tip),
+  the node fetches the chain in pages via `GET /node/chain`, validates it
+  fully, and adopts it.
+- New valid transactions are admitted to the mempool then broadcast to peers
+  (`POST /node/transactions`), excluding the sender; duplicates are deduped by
+  `txid` and gossiped transactions are re-broadcast only if newly accepted.
+- Mined blocks are broadcast immediately via `POST /node/blocks`; receiving
+  nodes validate (shape, PoW, signatures, merkle, ledger), persist, then relay
+  to other peers, excluding the sender.
+- A fresh node (height 0) may bootstrap onto a different-genesis candidate
+  chain only if that chain fully validates against the local chain config and
+  wins fork choice by cumulative work (tie-break tip hash); once the node has
+  any non-genesis blocks, different-genesis candidates are rejected.
+- Static `PEERS` drives background sync thread (`SYNC_INTERVAL_SECONDS`);
+  worker threads start only when peers are configured or `MINER_ENABLED=true`.
 
 ### Fork choice / reorgs
 - Highest cumulative work wins; equal-work ties broken by lexicographically
   smaller tip hash (deterministic).
 - A candidate chain is accepted only if every block, signature, merkle root,
-  PoW target, and ledger rule validates.
-- Transactions from orphaned blocks that remain valid are returned to the
-  mempool; nullifiers from the new canonical chain invalidate conflicting
-  transactions.
+  PoW target, difficulty schedule, genesis linkage, and ledger rule validates
+  (`validate_chain(..., full=True)`).
+- Hardening limits: max transactions per block (`MAX_TX_PER_BLOCK`, default
+  200), max blocks per message/chain page (500), max chain length (10,000),
+  max request body (2 MiB).
+- Transactions from orphaned blocks that remain valid are re-admitted to the
+  mempool in order; transactions invalid under the new canonical state (e.g.
+  conflicting nullifiers/votes) are dropped. Chain persistence is written via
+  `ChainStore.reset()` before the in-memory chain is swapped; if persistence
+  fails, memory state is not switched.
 
-### Mempool
-- Validates transactions on admission (signature, nonce ordering, nullifier,
-  size/TTL limits).
-- Re-validated on chain tip changes (reorgs).
-- Size-capped with eviction policy to resist spam.
+### Mempool (`blockchain/mempool.py`) — Phase 2 ✓
+- Validates transactions on admission against the current ledger state plus a
+  projection of already-pending transactions (signature/shape, genesis
+  rejection, nonce ordering, duplicate-vote/nullifier rules, election state).
+- FIFO order preserved for block selection; duplicates and full-pool (size
+  cap) admissions rejected; TTL eviction on access and explicit `purge()`.
+- Re-validated on every block/reorg (`revalidate()` drops invalid entries while
+  preserving order); mined txids removed after applying a block.
 
-### Miner worker
-- Background thread (enabled via `MINER_ENABLED`) collects mempool
-  transactions, mines a block, persists it, and broadcasts to peers.
-- Stops cleanly on shutdown. A single node can also mine manually via officer
-  routes/CLI.
+### Miner worker (`blockchain/node.py`) — Phase 2 ✓
+- Background thread (enabled via `MINER_ENABLED`) wakes on new mempool
+  transactions or `MINING_INTERVAL_SECONDS`, selects up to `MAX_TX_PER_BLOCK`
+  pending transactions, mines at `chain.next_difficulty`, persists, broadcasts
+  to peers, and prunes the mempool.
+- `NodeService.stop()` joins sync/miner threads cleanly on shutdown (`atexit`
+  in `app.py`). In single-node mode (no peers, miner off) no threads start.
+  Manual mining remains available through `node.mine_once()` / future CLI.
+- `MINING_DIFFICULTY` sets `initial_difficulty`/`max_difficulty` in the node's
+  `ChainConfig`; retarget bounds are `min_difficulty=0`, `max_difficulty =
+  max(6, initial)`.
 
 ---
 
-## 7. Persistence (`blockchain/store.py`)
+## 7. Persistence (`blockchain/store.py`) — Phase 1 ✓
 
-- **`data/blocks.jsonl`** — append-only, one canonical block JSON per line.
-- **`data/chain_meta.json`** — genesis hash, chain config (difficulty schedule,
-  network id), schema version.
-- Writes use temp file + `fsync` + atomic rename (or append with `fsync`),
+- **`<NODE_DATA_DIR>/chain/blocks.jsonl`** — append-only, one canonical block
+  JSON per line.
+- **`<NODE_DATA_DIR>/chain/chain_meta.json`** — genesis hash, chain config
+  (difficulty schedule, network id), schema version.
+- `ChainStore` also maintains a derived index for fast tail/block lookup.
+  Writes use temp file + `fsync` + atomic rename (or append with `fsync`),
   with startup recovery that truncates/ignores an incomplete trailing line.
 - Loading validates the chain; corruption is surfaced, never silently ignored.
-- `data/node_key.json` stores node identity (gitignored, restricted perms).
+- `ChainStore.reset()` atomically rewrites the store for chain adoption/reorg.
+- `<NODE_DATA_DIR>/node_key.json` stores node identity (gitignored, restricted
+  perms). `NODE_DATA_DIR` defaults to the parent directory of
+  `BLOCKCHAIN_PATH` (`data/` in development).
 - SQLite remains in `database/voting_system.db` for index/cache data only.
+- Legacy single-node chain file `BLOCKCHAIN_PATH` (`data/blockchain.json`)
+  continues to back the existing Flask portals until Phase 3 migrates them to
+  the new chain core/node service.
 
 ---
 
@@ -257,7 +313,13 @@ lookups, and UI speed; a `rebuild-index` command regenerates it from chain.
 
 - `create_app()` wires Settings (env-driven, fail-fast validation in
   production), blueprints, security headers, rate limiting, CSRF, and the
-  node/mempool/miner services.
+  node/mempool/miner services. `app.config["NODE"]` exposes the `NodeService`;
+  the `/node/*` blueprint is registered. Background sync/miner threads start
+  automatically only when `PEERS` is non-empty or `MINER_ENABLED=true`, and
+  stop via `atexit`; single-node tests keep zero workers.
+- The existing portal routes still use the legacy `Blockchain` JSON file until
+  Phase 3 rewires voting/officer flows onto the new chain core and node
+  mempool.
 - Existing portals are preserved:
   - `/registration/*` — voter registration/login (session auth)
   - `/voting/*` — candidates, vote submission (202 Accepted + status polling)
@@ -282,8 +344,16 @@ lookups, and UI speed; a `rebuild-index` command regenerates it from chain.
 
 - Environment variables via `config.py` (`APP_ENV`, `FLASK_SECRET_KEY`,
   `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `DATABASE_PATH`, `BLOCKCHAIN_PATH`,
-  `PEERS`, `MINING_DIFFICULTY`, `MINER_ENABLED`, etc.). See `.env.example`.
+  `NETWORK_ID`, `NETWORK_TOKEN`, `NODE_URL`, `NODE_DATA_DIR`, `PEERS`,
+  `MINING_DIFFICULTY`, `MINER_ENABLED`, `SYNC_INTERVAL_SECONDS`,
+  `MINING_INTERVAL_SECONDS`, `MEMPOOL_MAX_SIZE`, `MEMPOOL_TTL_SECONDS`,
+  `MAX_TX_PER_BLOCK`, etc.). See `.env.example`.
   Officer credentials are never stored in environment variables.
+- Node/P2P settings are validated at startup (`PEERS` must be http(s) URLs,
+  intervals/limits positive, `NETWORK_ID` non-empty). A missing
+  `NETWORK_TOKEN` generates a per-process ephemeral dev token; production
+  clusters should set the same strong token on every node. The node identity
+  file (`node_key.json`) and chain store are gitignored.
 - Production mode refuses to start with missing/placeholder secrets or a weak
   admin password, defaults cookies to `Secure`/`HttpOnly`/`SameSite=Lax`,
   and enables security headers.
@@ -320,11 +390,11 @@ blockchain/
   chain.py         # chain validation, cumulative work, retarget, fork choice (Phase 1 ✓)
   ledger.py        # deterministic state replay and election rules (Phase 1 ✓)
   store.py         # append-only crash-safe chain storage (Phase 1 ✓)
-  mempool.py       # validated pending transactions (Phase 2)
-  node.py          # node coordinator (chain + mempool + peers + miner) (Phase 2)
-  p2p.py           # peer manager, gossip, sync client/server (Phase 2)
-p2p/ or routes/node_routes.py  # Flask /node/* endpoints (Phase 2)
-config.py          # env-driven validated settings (Phase 0 ✓)
+  mempool.py       # validated pending transactions (Phase 2 ✓)
+  node.py          # node coordinator (chain + mempool + peers + miner) (Phase 2 ✓)
+  p2p.py           # node identity, HMAC auth, HTTP client, peer manager (Phase 2 ✓)
+routes/node_routes.py # Flask /node/* authenticated endpoints (Phase 2 ✓)
+config.py          # env-driven validated settings (Phase 0 ✓, node settings Phase 2 ✓)
 officer_manager.py # multi-officer account service (Phase 0 ✓)
 utils/passwords.py # PBKDF2-HMAC-SHA256 hashing/verification (Phase 0 ✓)
 ARCHITECTURE.md    # this document (Phase 0 ✓)

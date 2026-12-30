@@ -85,6 +85,9 @@ data/blockchain.json
 data/pending_transactions.json
 data/audit_logs.json
 data/backups/
+data/node_key.json
+data/.node_key.json.*
+data/chain/
 
 # Temporary Files
 *.tmp

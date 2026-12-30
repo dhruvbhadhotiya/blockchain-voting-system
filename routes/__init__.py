@@ -6,6 +6,7 @@ from .results_routes import results_blueprint
 from .blockchain_viewer_routes import blockchain_viewer_blueprint
 from .officer_routes import officer_blueprint
 from .admin_routes import admin_blueprint
+from .node_routes import node_blueprint
 
 __all__ = [
     "registration_blueprint",
@@ -14,4 +15,5 @@ __all__ = [
     "blockchain_viewer_blueprint",
     "officer_blueprint",
     "admin_blueprint",
+    "node_blueprint",
 ]

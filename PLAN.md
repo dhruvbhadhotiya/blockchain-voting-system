@@ -2,7 +2,7 @@
 
 **Goal:** Turn this project into a deployable, multi-node blockchain voting system where the chain — not the Flask server — is the source of truth. No external chain, no web3, no `cryptography` package. Only Python stdlib (`hashlib`, `hmac`, `secrets`, `json`, `sqlite3`, `threading`, `http.client`, `urllib`, `socket`) + the existing Flask stack.
 
-**Status:** Phases 0–1 complete; ready for Phase 2. Check off tasks as they complete.
+**Status:** Phases 0–2 complete; ready for Phase 3. Check off tasks as they complete.
 
 ## Locked Decisions
 - **Node server:** Keep **Flask** for both the web app and the internal `/node/*` P2P endpoints.
@@ -61,14 +61,14 @@ Browser (existing UI)
 ## Phase 2 — P2P Network & Consensus (2–3 days)
 | ID | Task | Done when |
 |---|---|---|
-| T2.1 | Node identity: persistent validator keypair in `data/node_key.json` (gitignored), node_id = address | Restart keeps same identity |
-| T2.2 | Internal node API (`/node/*`): `/node/chain?from=`, `/node/blocks` (POST), `/node/transactions` (POST), `/node/peers`, `/node/status` | Endpoints auth-guarded by HMAC node handshake or shared network token |
-| T2.3 | Peer manager: static `PEERS` env list, `POST /node/peers/register`, peer health tracking, retry/backoff (no extra deps) | 2-node sync works locally |
-| T2.4 | Gossip: broadcast new tx and mined block to peers; dedupe via txid/hash | 3-node in-process integration test reaches consensus |
-| T2.5 | Sync protocol: on startup and every N seconds, pull peer chain; if peer has higher cumulative work, validate and reorg | Late-joining node syncs to tip |
-| T2.6 | Mempool module: validate-before-accept, nonce ordering, duplicate-vote nullifier check, TTL eviction, size limit, re-add on reorg | Mempool tests |
-| T2.7 | Miner worker: thread mines mempool txs, broadcasts block, stops cleanly; configurable `MINER_ENABLED`, `MINING_DIFFICULTY` | Mine → broadcast → all nodes converge test |
-| T2.8 | Fork choice hardening: reject chains failing any validation; block only from known peers; max header/tx limits | Attack test: invalid longest chain rejected |
+| T2.1 ✅ | Node identity: persistent validator keypair in `data/node_key.json` (gitignored), node_id = address | Restart keeps same identity (`tests/test_p2p.py`) |
+| T2.2 ✅ | Internal node API (`/node/*`): `/node/chain?from=`, `/node/blocks` (POST), `/node/transactions` (POST), `/node/peers`, `/node/status` | Endpoints auth-guarded by HMAC node handshake or shared network token (`tests/test_node_api.py`) |
+| T2.3 ✅ | Peer manager: static `PEERS` env list, `POST /node/peers/register`, peer health tracking, retry/backoff (no extra deps) | 2-node sync works locally (`tests/test_node_integration.py`) |
+| T2.4 ✅ | Gossip: broadcast new tx and mined block to peers; dedupe via txid/hash | 3-node in-process integration test reaches consensus |
+| T2.5 ✅ | Sync protocol: on startup and every N seconds, pull peer chain; if peer has higher cumulative work, validate and reorg | Late-joining node syncs to tip |
+| T2.6 ✅ | Mempool module: validate-before-accept, nonce ordering, duplicate-vote nullifier check, TTL eviction, size limit, re-add on reorg | Mempool tests (`tests/test_mempool.py`) |
+| T2.7 ✅ | Miner worker: thread mines mempool txs, broadcasts block, stops cleanly; configurable `MINER_ENABLED`, `MINING_DIFFICULTY` | Mine → broadcast → all nodes converge test |
+| T2.8 ✅ | Fork choice hardening: reject chains failing any validation; block only from known peers; max header/tx limits | Attack test: invalid longest chain rejected |
 
 ## Phase 3 — Election Semantics On-Chain (2–3 days)
 | ID | Task | Done when |
