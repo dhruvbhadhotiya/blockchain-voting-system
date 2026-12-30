@@ -20,6 +20,18 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch):
         "SESSION_COOKIE_SECURE",
         "DATABASE_PATH",
         "BLOCKCHAIN_PATH",
+        "NETWORK_ID",
+        "NODE_DATA_DIR",
+        "PEERS",
+        "NETWORK_TOKEN",
+        "NODE_URL",
+        "MINER_ENABLED",
+        "MINING_DIFFICULTY",
+        "SYNC_INTERVAL_SECONDS",
+        "MINING_INTERVAL_SECONDS",
+        "MEMPOOL_MAX_SIZE",
+        "MEMPOOL_TTL_SECONDS",
+        "MAX_TX_PER_BLOCK",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -112,6 +124,86 @@ def test_production_requires_explicit_passwords(monkeypatch: pytest.MonkeyPatch)
 def test_invalid_environment_rejected(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("APP_ENV", "staging")
     with pytest.raises(ConfigurationError, match="APP_ENV"):
+        load_settings(env_file=None)
+
+
+def test_node_settings_defaults_and_ephemeral_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    monkeypatch.setenv("BLOCKCHAIN_PATH", str(tmp_path / "data" / "blockchain.json"))
+    first = load_settings(env_file=None)
+    second = load_settings(env_file=None)
+    assert first.network_id == "voting-network"
+    assert first.node_data_dir == tmp_path / "data"
+    assert first.peers == ()
+    assert first.network_token
+    assert first.network_token != second.network_token
+    assert first.node_url == ""
+    assert first.miner_enabled is False
+    assert first.mining_difficulty == 2
+    assert first.sync_interval_seconds == 10.0
+    assert first.mining_interval_seconds == 1.0
+    assert first.mempool_max_size == 500
+    assert first.mempool_ttl_seconds == 600.0
+    assert first.max_tx_per_block == 200
+
+
+def test_node_settings_honour_explicit_overrides(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    monkeypatch.setenv("BLOCKCHAIN_PATH", str(tmp_path / "legacy.json"))
+    monkeypatch.setenv("NODE_DATA_DIR", str(tmp_path / "node-data"))
+    monkeypatch.setenv("NETWORK_ID", "my-network")
+    monkeypatch.setenv("NETWORK_TOKEN", "shared-secret-token")
+    monkeypatch.setenv(
+        "PEERS",
+        "http://127.0.0.1:5001/, http://127.0.0.1:5002, http://127.0.0.1:5001",
+    )
+    monkeypatch.setenv("NODE_URL", "http://127.0.0.1:5000/")
+    monkeypatch.setenv("MINER_ENABLED", "true")
+    monkeypatch.setenv("MINING_DIFFICULTY", "0")
+    monkeypatch.setenv("SYNC_INTERVAL_SECONDS", "2.5")
+    monkeypatch.setenv("MINING_INTERVAL_SECONDS", "0.5")
+    monkeypatch.setenv("MEMPOOL_MAX_SIZE", "10")
+    monkeypatch.setenv("MEMPOOL_TTL_SECONDS", "30")
+    monkeypatch.setenv("MAX_TX_PER_BLOCK", "5")
+    settings = load_settings(env_file=None)
+    assert settings.node_data_dir == tmp_path / "node-data"
+    assert settings.network_id == "my-network"
+    assert settings.network_token == "shared-secret-token"
+    assert settings.peers == (
+        "http://127.0.0.1:5001",
+        "http://127.0.0.1:5002",
+    )
+    assert settings.node_url == "http://127.0.0.1:5000"
+    assert settings.miner_enabled is True
+    assert settings.mining_difficulty == 0
+    assert settings.sync_interval_seconds == 2.5
+    assert settings.mining_interval_seconds == 0.5
+    assert settings.mempool_max_size == 10
+    assert settings.mempool_ttl_seconds == 30.0
+    assert settings.max_tx_per_block == 5
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "match"),
+    [
+        ("PEERS", "ftp://127.0.0.1:5001", "PEERS"),
+        ("MINING_DIFFICULTY", "-1", "MINING_DIFFICULTY"),
+        ("NETWORK_ID", "   ", "NETWORK_ID"),
+        ("MEMPOOL_MAX_SIZE", "0", "MEMPOOL_MAX_SIZE"),
+        ("MEMPOOL_TTL_SECONDS", "0", "MEMPOOL_TTL_SECONDS"),
+        ("MAX_TX_PER_BLOCK", "0", "MAX_TX_PER_BLOCK"),
+        ("SYNC_INTERVAL_SECONDS", "0", "SYNC_INTERVAL_SECONDS"),
+        ("MINING_INTERVAL_SECONDS", "-1", "MINING_INTERVAL_SECONDS"),
+        ("MINING_DIFFICULTY", "abc", "MINING_DIFFICULTY"),
+    ],
+)
+def test_invalid_node_settings_rejected(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str, match: str
+):
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ConfigurationError, match=match):
         load_settings(env_file=None)
 
 

@@ -3,17 +3,20 @@ from __future__ import annotations
 
 from datetime import timedelta
 from flask import Flask, current_app, render_template, request, jsonify
+import atexit
 import threading
 import time
 
 from auth import AuthSession
 from blockchain.blockchain import Blockchain
+from blockchain.node import NodeService
 from config import load_settings
 import database as db_module
 DatabaseManager = db_module.DatabaseManager
 from routes import (
     admin_blueprint,
     blockchain_viewer_blueprint,
+    node_blueprint,
     officer_blueprint,
     registration_blueprint,
     results_blueprint,
@@ -59,12 +62,14 @@ def create_app() -> Flask:
         database_manager,
         auto_mine_threshold=settings.auto_mine_threshold,
     )
+    node_service = NodeService.from_settings(settings)
 
     app.config["DATABASE_MANAGER"] = database_manager
     app.config["USER_MANAGER"] = user_manager
     app.config["OFFICER_MANAGER"] = officer_manager
     app.config["BLOCKCHAIN"] = blockchain
     app.config["VOTING_ENGINE"] = voting_engine
+    app.config["NODE"] = node_service
 
     AuthSession.init_app(app)
 
@@ -74,6 +79,11 @@ def create_app() -> Flask:
     app.register_blueprint(blockchain_viewer_blueprint)
     app.register_blueprint(officer_blueprint)
     app.register_blueprint(admin_blueprint)
+    app.register_blueprint(node_blueprint)
+
+    if settings.peers or settings.miner_enabled:
+        node_service.start()
+        atexit.register(node_service.stop)
 
     @app.context_processor
     def inject_auth_context() -> dict[str, object]:

@@ -77,6 +77,32 @@ def _env_int(name: str, default: int) -> int:
         raise ConfigurationError(f"{name} must be an integer, got {raw!r}") from exc
 
 
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise ConfigurationError(f"{name} must be a number, got {raw!r}") from exc
+
+
+def _env_peer_list(name: str) -> tuple[str, ...]:
+    raw = os.getenv(name, "")
+    peers: list[str] = []
+    for part in raw.split(","):
+        candidate = part.strip().rstrip("/")
+        if not candidate:
+            continue
+        if not (candidate.startswith("http://") or candidate.startswith("https://")):
+            raise ConfigurationError(
+                f"{name} entries must be http(s) URLs, got {candidate!r}"
+            )
+        if candidate not in peers:
+            peers.append(candidate)
+    return tuple(peers)
+
+
 @dataclass(frozen=True)
 class Settings:
     environment: str
@@ -90,6 +116,20 @@ class Settings:
     admin_password: str
     auto_mine_threshold: int
     backups_dir: Path
+
+    # Node / P2P settings
+    network_id: str
+    node_data_dir: Path
+    peers: tuple[str, ...]
+    network_token: str
+    node_url: str
+    miner_enabled: bool
+    mining_difficulty: int
+    sync_interval_seconds: float
+    mining_interval_seconds: float
+    mempool_max_size: int
+    mempool_ttl_seconds: float
+    max_tx_per_block: int
 
     # Security settings
     enable_rate_limiting: bool
@@ -182,6 +222,42 @@ def load_settings(env_file: Path | str | None = ".env") -> Settings:
             admin_password,
         )
 
+    blockchain_path = Path(os.getenv("BLOCKCHAIN_PATH", "data/blockchain.json"))
+    node_data_dir = Path(
+        os.getenv("NODE_DATA_DIR") or str(blockchain_path.parent)
+    )
+
+    network_id = os.getenv("NETWORK_ID", "voting-network").strip()
+    if not network_id:
+        raise ConfigurationError("NETWORK_ID must not be empty")
+
+    network_token = os.getenv("NETWORK_TOKEN", "").strip()
+    if not network_token:
+        network_token = secrets.token_urlsafe(32)
+        logger.warning(
+            "NETWORK_TOKEN not set; generated an ephemeral node network token. "
+            "Set the same NETWORK_TOKEN on every node to connect a cluster."
+        )
+
+    mining_difficulty = _env_int("MINING_DIFFICULTY", 2)
+    if mining_difficulty < 0:
+        raise ConfigurationError("MINING_DIFFICULTY must be >= 0")
+    sync_interval = _env_float("SYNC_INTERVAL_SECONDS", 10.0)
+    if sync_interval <= 0:
+        raise ConfigurationError("SYNC_INTERVAL_SECONDS must be > 0")
+    mining_interval = _env_float("MINING_INTERVAL_SECONDS", 1.0)
+    if mining_interval < 0:
+        raise ConfigurationError("MINING_INTERVAL_SECONDS must be >= 0")
+    mempool_max_size = _env_int("MEMPOOL_MAX_SIZE", 500)
+    if mempool_max_size < 1:
+        raise ConfigurationError("MEMPOOL_MAX_SIZE must be >= 1")
+    mempool_ttl = _env_float("MEMPOOL_TTL_SECONDS", 600.0)
+    if mempool_ttl <= 0:
+        raise ConfigurationError("MEMPOOL_TTL_SECONDS must be > 0")
+    max_tx_per_block = _env_int("MAX_TX_PER_BLOCK", 200)
+    if max_tx_per_block < 1:
+        raise ConfigurationError("MAX_TX_PER_BLOCK must be >= 1")
+
     settings = Settings(
         environment=environment,
         secret_key=secret_key,
@@ -190,12 +266,24 @@ def load_settings(env_file: Path | str | None = ".env") -> Settings:
             "SESSION_COOKIE_SECURE", default=is_production
         ),
         database_path=Path(os.getenv("DATABASE_PATH", "database/voting_system.db")),
-        blockchain_path=Path(os.getenv("BLOCKCHAIN_PATH", "data/blockchain.json")),
+        blockchain_path=blockchain_path,
         session_timeout_minutes=_env_int("SESSION_TIMEOUT_MINUTES", 30),
         admin_username=os.getenv("ADMIN_USERNAME", "admin"),
         admin_password=admin_password,
         auto_mine_threshold=_env_int("AUTO_MINE_THRESHOLD", 0),
         backups_dir=Path(os.getenv("BACKUP_DIR", "backups")),
+        network_id=network_id,
+        node_data_dir=node_data_dir,
+        peers=_env_peer_list("PEERS"),
+        network_token=network_token,
+        node_url=os.getenv("NODE_URL", "").strip().rstrip("/"),
+        miner_enabled=_env_bool("MINER_ENABLED", default=False),
+        mining_difficulty=mining_difficulty,
+        sync_interval_seconds=sync_interval,
+        mining_interval_seconds=mining_interval,
+        mempool_max_size=mempool_max_size,
+        mempool_ttl_seconds=mempool_ttl,
+        max_tx_per_block=max_tx_per_block,
         enable_rate_limiting=_env_bool("ENABLE_RATE_LIMITING", default=True),
         enable_csrf_protection=_env_bool("ENABLE_CSRF_PROTECTION", default=True),
         max_login_attempts=_env_int("MAX_LOGIN_ATTEMPTS", 5),
