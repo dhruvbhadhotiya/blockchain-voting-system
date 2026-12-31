@@ -24,6 +24,7 @@ class User:
     private_key_hash: str
     created_at: datetime
     updated_at: datetime
+    private_key: str = ""
 
 
 @dataclass(slots=True)
@@ -49,6 +50,8 @@ class Officer:
     is_active: bool
     created_at: datetime
     updated_at: datetime
+    wallet_address: str = ""
+    private_key: str = ""
 
 
 @dataclass(slots=True)

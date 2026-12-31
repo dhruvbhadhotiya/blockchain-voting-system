@@ -6,6 +6,7 @@ import sqlite3
 from datetime import UTC, datetime
 from typing import Optional
 
+from blockchain.crypto import generate_private_key, private_key_to_address
 from database import DatabaseManager, Officer
 from utils.passwords import hash_password, verify_password
 
@@ -17,7 +18,11 @@ class OfficerError(ValueError):
 
 
 class OfficerManager:
-    """Handles creation, authentication, and management of officer accounts."""
+    """Handles creation, authentication, and management of officer accounts.
+
+    Every officer owns a secp256k1 signing keypair; the derived wallet address
+    is the officer's on-chain governance identity.
+    """
 
     MIN_PASSWORD_LENGTH = 8
 
@@ -54,6 +59,7 @@ class OfficerManager:
             raise OfficerError("Officer username already exists")
 
         now = datetime.now(UTC)
+        private_key = generate_private_key()
         officer = Officer(
             id=None,
             username=clean_username,
@@ -62,11 +68,37 @@ class OfficerManager:
             is_active=True,
             created_at=now,
             updated_at=now,
+            wallet_address=private_key_to_address(private_key),
+            private_key=private_key,
         )
         try:
             return self.database.add_officer(officer)
         except sqlite3.IntegrityError as exc:
             raise OfficerError("Officer username already exists") from exc
+
+    def ensure_signing_key(self, officer: Officer) -> Officer:
+        """Backfill/repair a secp256k1 keypair for an officer account."""
+        if officer.private_key:
+            try:
+                expected = private_key_to_address(officer.private_key)
+            except Exception:
+                expected = ""
+            if expected and expected == officer.wallet_address:
+                return officer
+        private_key = generate_private_key()
+        wallet_address = private_key_to_address(private_key)
+        updated = self.database.update_officer(
+            officer.username,
+            wallet_address=wallet_address,
+            private_key=private_key,
+        )
+        return updated or officer
+
+    def ensure_all_signing_keys(self) -> list[Officer]:
+        officers = []
+        for officer in self.list_officers():
+            officers.append(self.ensure_signing_key(officer))
+        return officers
 
     def authenticate(self, username: str, password: str) -> Optional[Officer]:
         if not username or not password:

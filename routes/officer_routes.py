@@ -1,13 +1,21 @@
-"""Officer portal routes."""
+"""Officer portal routes backed by the on-chain ledger (Phase 3)."""
 from __future__ import annotations
 
-import sqlite3
 from http import HTTPStatus
 
 from flask import Blueprint, current_app, jsonify, redirect, render_template, request, url_for
 
 from auth import AuthSession
 from auth.decorators import login_required, roles_required
+from voting_engine import GovernanceError
+
+from .portal import (
+    candidates_from_state,
+    current_officer,
+    election_state_payload,
+    get_node,
+    get_voting_engine,
+)
 
 officer_blueprint = Blueprint("officer", __name__, url_prefix="/officer")
 
@@ -19,17 +27,6 @@ def _verify_credentials(username: str, password: str) -> bool:
 
 def _database():
     return current_app.config["DATABASE_MANAGER"]
-
-
-def _candidate_to_dict(candidate) -> dict:
-    return {
-        "id": candidate.id,
-        "candidate_id": candidate.candidate_id,
-        "full_name": candidate.full_name,
-        "manifesto": candidate.manifesto,
-        "created_at": candidate.created_at.isoformat(),
-        "updated_at": candidate.updated_at.isoformat(),
-    }
 
 
 def _user_to_dict(user) -> dict:
@@ -46,17 +43,30 @@ def _audit(action: str, details: str = "") -> None:
     _database().add_audit_log(actor=actor, action=action, details=details)
 
 
-def _election_state_to_dict(state) -> dict:
-    return {"status": state.status, "updated_at": state.updated_at.isoformat()}
+def _current_officer_or_error():
+    officer = current_officer()
+    if officer is None or not officer.private_key:
+        return None, (
+            jsonify({"error": "Officer signing identity is unavailable"}),
+            HTTPStatus.FORBIDDEN,
+        )
+    return officer, None
+
+
+def _ledger_candidate(state, candidate_id: str) -> dict | None:
+    for candidate in candidates_from_state(state):
+        if candidate["candidate_id"] == candidate_id:
+            return candidate
+    return None
 
 
 @officer_blueprint.post("/login")
 # @require_csrf_token  # Temporarily disabled for testing
 def officer_login():
     payload = request.get_json(silent=True) or {}
-    
+
     print(f"Officer login payload: {payload}")  # Debug log
-    
+
     username = payload.get("username")
     password = payload.get("password")
     if not username or not password:
@@ -98,20 +108,16 @@ def officer_logout():
 @login_required
 @roles_required("officer")
 def officer_dashboard():
-    blockchain = current_app.config["BLOCKCHAIN"]
-    database_manager = _database()
-
-    total_registered = database_manager.count_users()
-    total_votes = sum(len(block.transactions) for block in blockchain.chain[1:])
-    pending = len(blockchain.pending_transactions)
+    node = get_node()
+    state = node.ledger_state()
 
     return (
         jsonify(
             {
-                "total_registered_voters": total_registered,
-                "total_votes_cast": total_votes,
-                "pending_transactions": pending,
-                "blockchain_valid": blockchain.is_chain_valid(),
+                "total_registered_voters": len(state.voters),
+                "total_votes_cast": state.total_votes,
+                "pending_transactions": len(node.pending_transactions()),
+                "blockchain_valid": node.is_chain_valid(),
             }
         ),
         HTTPStatus.OK,
@@ -127,22 +133,38 @@ def election_control():
     if action not in {"start", "pause", "end", "declare"}:
         return jsonify({"error": "Invalid action"}), HTTPStatus.BAD_REQUEST
 
-    mapping = {
-        "start": "in_progress",
-        "pause": "paused",
-        "end": "ended",
-        "declare": "results_declared",
-    }
-    new_status = mapping[action]
-    state = _database().set_election_state(new_status)
-    _audit("election_state_change", f"Set election status to {new_status}")
+    officer, error = _current_officer_or_error()
+    if error is not None:
+        return error
+
+    node = get_node()
+    engine = get_voting_engine()
+
+    try:
+        if action == "declare":
+            current = node.ledger_state()
+            if current.election_status == "not_started":
+                return (
+                    jsonify({"error": "Cannot declare results before election starts"}),
+                    HTTPStatus.CONFLICT,
+                )
+            if current.election_status in {"active", "paused"}:
+                engine.election_action(officer.private_key, "end", mine=True)
+        else:
+            engine.election_action(officer.private_key, action, mine=True)
+    except GovernanceError as exc:
+        return jsonify({"error": str(exc)}), HTTPStatus.CONFLICT
+
+    state = node.ledger_state()
+    serialized = election_state_payload(state)
+    _audit("election_state_change", f"Set election status to {serialized['status']}")
+    message = (
+        "Election results declared"
+        if action == "declare"
+        else f"Election status updated to {serialized['status']}"
+    )
     return (
-        jsonify(
-            {
-                "message": f"Election status updated to {new_status}",
-                "state": _election_state_to_dict(state),
-            }
-        ),
+        jsonify({"message": message, "state": serialized}),
         HTTPStatus.OK,
     )
 
@@ -160,15 +182,15 @@ def mine_pending_transactions():
     except (TypeError, ValueError):
         return jsonify({"error": "minimum_transactions must be a positive integer"}), HTTPStatus.BAD_REQUEST
 
-    voting_engine = current_app.config["VOTING_ENGINE"]
+    voting_engine = get_voting_engine()
+    node = get_node()
     block_index = voting_engine.mine_pending_transactions(minimum_transactions=minimum_int)
     mined = block_index is not None
 
-    blockchain = voting_engine.blockchain
     response = {
         "mined": mined,
         "block_index": block_index,
-        "pending_transactions": len(blockchain.pending_transactions),
+        "pending_transactions": len(node.pending_transactions()),
     }
 
     status = HTTPStatus.CREATED if mined else HTTPStatus.ACCEPTED
@@ -181,16 +203,16 @@ def mine_pending_transactions():
 @login_required
 @roles_required("officer")
 def get_election_state():
-    state = _database().get_election_state()
-    return jsonify(_election_state_to_dict(state)), HTTPStatus.OK
+    state = get_node().ledger_state()
+    return jsonify(election_state_payload(state)), HTTPStatus.OK
 
 
 @officer_blueprint.get("/candidates")
 @login_required
 @roles_required("officer")
 def list_candidates():
-    candidates = [_candidate_to_dict(candidate) for candidate in _database().list_candidates()]
-    return jsonify({"candidates": candidates}), HTTPStatus.OK
+    state = get_node().ledger_state()
+    return jsonify({"candidates": candidates_from_state(state)}), HTTPStatus.OK
 
 
 @officer_blueprint.post("/candidates")
@@ -203,13 +225,31 @@ def add_candidate():
     manifesto = (payload.get("manifesto") or "").strip()
     if not candidate_id or not full_name or not manifesto:
         return jsonify({"error": "candidate_id, full_name, and manifesto are required"}), HTTPStatus.BAD_REQUEST
-    db = _database()
+
+    officer, error = _current_officer_or_error()
+    if error is not None:
+        return error
+
+    engine = get_voting_engine()
+    node = get_node()
     try:
-        candidate = db.add_candidate(candidate_id=candidate_id, full_name=full_name, manifesto=manifesto)
-    except sqlite3.IntegrityError:
-        return jsonify({"error": "Candidate with this ID already exists"}), HTTPStatus.CONFLICT
+        engine.add_candidate(
+            officer.private_key,
+            candidate_id=candidate_id,
+            full_name=full_name,
+            manifesto=manifesto,
+            mine=True,
+        )
+    except GovernanceError as exc:
+        message = str(exc)
+        if "already exists" in message:
+            return jsonify({"error": "Candidate with this ID already exists"}), HTTPStatus.CONFLICT
+        status = HTTPStatus.CONFLICT if "locked" in message else HTTPStatus.BAD_REQUEST
+        return jsonify({"error": message}), status
+
+    candidate = _ledger_candidate(node.ledger_state(), candidate_id)
     _audit("candidate_create", f"Created candidate {candidate_id}")
-    return jsonify({"candidate": _candidate_to_dict(candidate)}), HTTPStatus.CREATED
+    return jsonify({"candidate": candidate}), HTTPStatus.CREATED
 
 
 @officer_blueprint.patch("/candidates/<candidate_id>")
@@ -222,21 +262,54 @@ def update_candidate(candidate_id: str):
     if full_name is None and manifesto is None:
         return jsonify({"error": "Provide at least one field to update"}), HTTPStatus.BAD_REQUEST
 
-    candidate = _database().update_candidate(candidate_id, full_name=full_name, manifesto=manifesto)
-    if candidate is None:
+    officer, error = _current_officer_or_error()
+    if error is not None:
+        return error
+
+    node = get_node()
+    state = node.ledger_state()
+    if candidate_id not in state.candidates:
         return jsonify({"error": "Candidate not found"}), HTTPStatus.NOT_FOUND
+
+    try:
+        get_voting_engine().update_candidate(
+            officer.private_key,
+            candidate_id,
+            full_name=full_name,
+            manifesto=manifesto,
+            mine=True,
+        )
+    except GovernanceError as exc:
+        message = str(exc)
+        status = HTTPStatus.CONFLICT if "locked" in message else HTTPStatus.BAD_REQUEST
+        return jsonify({"error": message}), status
+
+    candidate = _ledger_candidate(node.ledger_state(), candidate_id)
     _audit("candidate_update", f"Updated candidate {candidate_id}")
-    return jsonify({"candidate": _candidate_to_dict(candidate)}), HTTPStatus.OK
+    return jsonify({"candidate": candidate}), HTTPStatus.OK
 
 
 @officer_blueprint.delete("/candidates/<candidate_id>")
 @login_required
 @roles_required("officer")
 def delete_candidate(candidate_id: str):
-    candidate = _database().get_candidate(candidate_id)
-    if candidate is None:
+    officer, error = _current_officer_or_error()
+    if error is not None:
+        return error
+
+    node = get_node()
+    if candidate_id not in node.ledger_state().candidates:
         return jsonify({"error": "Candidate not found"}), HTTPStatus.NOT_FOUND
-    _database().delete_candidate(candidate_id)
+
+    try:
+        get_voting_engine().delete_candidate(
+            officer.private_key, candidate_id, mine=True
+        )
+    except GovernanceError as exc:
+        message = str(exc)
+        status = HTTPStatus.CONFLICT if "locked" in message else HTTPStatus.BAD_REQUEST
+        return jsonify({"error": message}), status
+
     _audit("candidate_delete", f"Deleted candidate {candidate_id}")
     return "", HTTPStatus.NO_CONTENT
 

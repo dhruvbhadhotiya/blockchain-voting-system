@@ -1,4 +1,4 @@
-"""User registration and authentication logic for Phase 2."""
+"""User registration and authentication logic (Phase 3 server-held keys)."""
 from __future__ import annotations
 
 import secrets
@@ -6,7 +6,8 @@ import time
 from datetime import UTC, date, datetime
 from typing import Dict, Optional
 
-from blockchain.blockchain import hash_dict
+from blockchain.codec import hash_dict
+from blockchain.crypto import generate_private_key, private_key_to_address
 from database import DatabaseManager, User
 from utils.passwords import hash_password, verify_password
 
@@ -39,16 +40,14 @@ def _generate_registration_id() -> str:
     return f"VOTER-{int(time.time())}-{secrets.token_hex(3)}"
 
 
-_WALLET_SALT = "BLOCKCHAIN_VOTING_SYSTEM_SALT"
-
-
-def _generate_wallet_address(payload: Dict[str, str]) -> str:
-    seeded_payload = {**payload, "salt": _WALLET_SALT}
-    return hash_dict(seeded_payload)
-
-
 def _generate_private_key() -> str:
-    return secrets.token_hex(32)
+    """Generate a secp256k1 private key used to sign the voter's transactions."""
+    return generate_private_key()
+
+
+def _wallet_address_for(private_key: str) -> str:
+    """Derive the on-chain wallet address from a secp256k1 private key."""
+    return private_key_to_address(private_key)
 
 
 def _hash_private_key(private_key: str) -> str:
@@ -99,13 +98,8 @@ class UserManager:
         )
 
         registration_id = _generate_registration_id()
-        wallet_payload = {
-            "aadhaar": aadhaar_number,
-            "epic": epic_number,
-            "dob": date_of_birth.isoformat(),
-        }
-        wallet_address = _generate_wallet_address(wallet_payload)
         private_key = _generate_private_key()
+        wallet_address = _wallet_address_for(private_key)
         private_key_hash = _hash_private_key(private_key)
         password_hash = _hash_password(password)
 
@@ -135,6 +129,7 @@ class UserManager:
             private_key_hash=private_key_hash,
             created_at=timestamp,
             updated_at=timestamp,
+            private_key=private_key,
         )
 
         self.database.add_user(user)
@@ -164,6 +159,23 @@ class UserManager:
         password = data["password"]  # type: ignore[index]
         if not isinstance(password, str) or len(password) < 8:
             raise RegistrationError("Password must be at least 8 characters long")
+
+    def ensure_signing_key(self, user: User) -> User:
+        """Backfill a secp256k1 key for users created before Phase 3."""
+        if user.private_key:
+            expected = _wallet_address_for(user.private_key)
+            if expected == user.wallet_address:
+                return user
+            # The stored key is malformed; derive a fresh consistent pair.
+        private_key = _generate_private_key()
+        wallet_address = _wallet_address_for(private_key)
+        updated = self.database.update_user_keys(
+            user.registration_id,
+            wallet_address=wallet_address,
+            private_key=private_key,
+            private_key_hash=_hash_private_key(private_key),
+        )
+        return updated or user
 
     def authenticate(self, registration_id: str, password: str) -> bool:
         user = self.database.get_user_by_registration_id(registration_id)

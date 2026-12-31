@@ -79,10 +79,14 @@ a clean upgrade path to client-side signing later.
 from environment variables (`ADMIN_USERNAME` / `ADMIN_PASSWORD`). There can be
 **many election officers**; officer accounts are created, deactivated, reset,
 and deleted by the administrator, stored in SQLite (`officers` table) with
-PBKDF2-HMAC-SHA256 password hashes. In Phase 3 each officer account will also
-own a secp256k1 signing keypair so on-chain actions (voter registration,
-candidate changes, election lifecycle) can be attributed to an authorized
-active officer key.
+PBKDF2-HMAC-SHA256 password hashes. Each officer account also owns a
+server-held secp256k1 signing keypair (wallet = `sha256(pubkey)`) so on-chain
+actions (voter registration, candidate changes, election lifecycle) are
+attributed to an authorized active officer key. Active officers are mirrored
+into the on-chain `officers` set via `add_officer` / `revoke_officer`
+transactions; the node's own validator key is the bootstrap officer. Voter
+accounts likewise store a server-held secp256k1 key so votes can be signed on
+their behalf after session authentication.
 
 > Security note: this is a pure-Python educational implementation. It is not
 > constant-time and must not be used to custody real funds.
@@ -107,10 +111,12 @@ All election state changes are explicit signed transactions:
 
 | Type | Purpose | Signer authority |
 |---|---|---|
-| `register_voter` | Register a voter commitment + wallet address | Officer/registrar key |
-| `add_candidate` | Add candidate metadata (id, name, manifesto) | Officer key |
-| `election_start` / `election_pause` / `election_end` | Election lifecycle transitions | Officer key |
-| `vote` | Cast a vote for a candidate in an active election | Voter wallet key |
+| `genesis` | Seed `network_id`, `election_id`, genesis officer wallets | Genesis node key |
+| `register_voter` | Register a voter commitment + wallet address | Active officer key |
+| `add_candidate` / `update_candidate` / `delete_candidate` | Candidate metadata CRUD (locked once election starts) | Active officer key |
+| `election_start` / `election_pause` / `election_end` | Election lifecycle transitions | Active officer key |
+| `add_officer` / `revoke_officer` | Grant/revoke on-chain officer role (cannot revoke last officer) | Active officer key |
+| `vote` | Cast a vote for a candidate in an active election | Registered voter wallet key |
 
 Rules:
 - `txid` is deterministic: canonical JSON (sorted keys, no whitespace) of the
@@ -178,7 +184,8 @@ The ledger is a pure function `state = replay(chain)`:
 - Applies transactions in block order to derive:
   - registered voters and their wallet addresses/commitments
   - candidate registry
-  - election status (`not_started` → `in_progress` ↔ `paused` → `ended`)
+  - election status (`not_started` → `active` ↔ `paused` → `ended`; the
+    portal maps ledger `active` to the legacy UI label `in_progress`)
   - per-candidate tallies
   - spent nullifiers and sender nonces
   - validator/officer role registry (genesis/config commitments)
@@ -302,10 +309,13 @@ data, and `202` when accepted.
 - `<NODE_DATA_DIR>/node_key.json` stores node identity (gitignored, restricted
   perms). `NODE_DATA_DIR` defaults to the parent directory of
   `BLOCKCHAIN_PATH` (`data/` in development).
-- SQLite remains in `database/voting_system.db` for index/cache data only.
-- Legacy single-node chain file `BLOCKCHAIN_PATH` (`data/blockchain.json`)
-  continues to back the existing Flask portals until Phase 3 migrates them to
-  the new chain core/node service.
+- SQLite remains in `database/voting_system.db` for accounts, sessions, audit
+  logs, settings, and a rebuildable candidate/election cache. Portal routes and
+  results read election state from the node ledger; `python manage.py
+  rebuild-index` regenerates the SQLite cache from committed chain state.
+- `BLOCKCHAIN_PATH` is retained in configuration only to derive the default
+  `NODE_DATA_DIR` (its parent directory); the live chain is stored under
+  `<NODE_DATA_DIR>/chain/`.
 
 ---
 
@@ -313,22 +323,32 @@ data, and `202` when accepted.
 
 - `create_app()` wires Settings (env-driven, fail-fast validation in
   production), blueprints, security headers, rate limiting, CSRF, and the
-  node/mempool/miner services. `app.config["NODE"]` exposes the `NodeService`;
-  the `/node/*` blueprint is registered. Background sync/miner threads start
-  automatically only when `PEERS` is non-empty or `MINER_ENABLED=true`, and
-  stop via `atexit`; single-node tests keep zero workers.
-- The existing portal routes still use the legacy `Blockchain` JSON file until
-  Phase 3 rewires voting/officer flows onto the new chain core and node
-  mempool.
+  node/mempool/miner/engine services. `app.config["NODE"]` exposes the
+  `NodeService` and `app.config["VOTING_ENGINE"]` exposes the `VotingEngine`;
+  the `/node/*` blueprint is registered. On startup, database accounts receive
+  secp256k1 keys if missing, active officers are seeded into genesis/on-chain
+  roles, and the SQLite cache is reconciled with ledger state. Background
+  sync/miner threads start automatically only when `PEERS` is non-empty or
+  `MINER_ENABLED=true`, and stop via `atexit`; single-node tests keep zero
+  workers.
+- Phase 3 portal routes all use `NodeService`/ledger state and submit signed
+  transactions through `VotingEngine`; legacy `Blockchain` JSON state is no
+  longer used by the application.
 - Existing portals are preserved:
-  - `/registration/*` — voter registration/login (session auth)
-  - `/voting/*` — candidates, vote submission (202 Accepted + status polling)
-  - `/results/*` — results derived from ledger
-  - `/blockchain/*` — block explorer (blocks, tx, Merkle proofs, peers)
-  - `/officer/*` — candidate CRUD, lifecycle control, mining, audit
-    (each officer logs in with their own DB-backed account)
-  - `/admin/*` — single administrator: officer account management, users,
-    settings, backup/restore, chain health
+  - `/registration/*` — voter registration/login; registration records the
+    voter wallet on-chain via `register_voter`
+  - `/voting/*` — ledger candidates, vote submission (202 Accepted + status
+    polling), pending mempool view
+  - `/results/*` — tallies, turnout, analytics, and trend computed from ledger
+    state and committed chain blocks
+  - `/blockchain/*` — chain explorer backed by the node chain with serializers
+    preserving legacy UI fields
+  - `/officer/*` — candidate CRUD, lifecycle control, mining, audit; each
+    officer signs governance transactions with their own key (each officer logs
+    in with their own DB-backed account)
+  - `/admin/*` — single administrator: officer account management synced to
+    on-chain officer roles, users, settings, backup/restore, chain reset and
+    health
 - Public JSON API under `/api/*` for blocks, transactions, mempool, peers,
   status, validation, and Merkle proofs.
 - Write path for a vote (server round-trip):
@@ -388,14 +408,19 @@ blockchain/
   merkle.py        # merkle root, inclusion proofs (Phase 1 ✓)
   block.py         # block header/body, PoW, miner signature, validation (Phase 1 ✓)
   chain.py         # chain validation, cumulative work, retarget, fork choice (Phase 1 ✓)
-  ledger.py        # deterministic state replay and election rules (Phase 1 ✓)
+  ledger.py        # deterministic state replay and election rules (Phases 1–3 ✓)
+  serialization.py # portal JSON serializers and legacy field aliases (Phase 3 ✓)
   store.py         # append-only crash-safe chain storage (Phase 1 ✓)
   mempool.py       # validated pending transactions (Phase 2 ✓)
   node.py          # node coordinator (chain + mempool + peers + miner) (Phase 2 ✓)
   p2p.py           # node identity, HMAC auth, HTTP client, peer manager (Phase 2 ✓)
 routes/node_routes.py # Flask /node/* authenticated endpoints (Phase 2 ✓)
+routes/portal.py   # shared ledger/node/engine route helpers (Phase 3 ✓)
+voting_engine.py   # signed tx orchestrator over node/ledger (Phase 3 ✓)
+manage.py          # CLI incl. rebuild-index cache command (Phase 3 ✓)
 config.py          # env-driven validated settings (Phase 0 ✓, node settings Phase 2 ✓)
-officer_manager.py # multi-officer account service (Phase 0 ✓)
+user_manager.py    # voter registration/auth with secp256k1 keys (Phases 2–3 ✓)
+officer_manager.py # multi-officer accounts with secp256k1 keys (Phases 0, 3 ✓)
 utils/passwords.py # PBKDF2-HMAC-SHA256 hashing/verification (Phase 0 ✓)
 ARCHITECTURE.md    # this document (Phase 0 ✓)
 ```
@@ -405,6 +430,10 @@ ARCHITECTURE.md    # this document (Phase 0 ✓)
   environment variables; production config validation enforces a strong,
   explicitly-set password.
 - **Officers:** many accounts in SQLite `officers` table with PBKDF2 hashes,
-  active flag, full name and timestamps; managed exclusively by the admin via
-  `/admin/officers` API and admin dashboard UI. Officer login `/officer/login`
-  authenticates against these accounts.
+  active flag, full name, timestamps, and a server-held secp256k1 signing key /
+  wallet address; managed exclusively by the admin via `/admin/officers` API
+  and admin dashboard UI. Officer login `/officer/login` authenticates against
+  these accounts, and activate/deactivate actions are mirrored on-chain.
+- **Voters:** accounts in SQLite `users` table with PBKDF2 password hash and a
+  server-held secp256k1 signing key / wallet address; registration records the
+  voter's wallet commitment on-chain via an officer-signed transaction.

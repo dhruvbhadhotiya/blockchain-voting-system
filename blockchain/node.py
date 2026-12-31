@@ -16,6 +16,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 from .block import Block, BlockError, mine_block as build_block
 from .chain import Chain, ChainConfig, ChainError, cumulative_work, validate_chain
+from .ledger import LedgerError, LedgerState, apply_transaction
 from .mempool import Mempool, MempoolError
 from .p2p import (
     NODE_KEY_FILENAME,
@@ -112,6 +113,7 @@ class NodeService:
         self.private_key = identity.private_key
         self.node_id = identity.address
 
+        self.genesis_officers = tuple(genesis_officers)
         requested_config = chain_config or ChainConfig()
         self.chain_config = requested_config
         chain_exists = self.store.meta_path.exists() or self.store.blocks_path.exists()
@@ -130,7 +132,9 @@ class NodeService:
         else:
             try:
                 self.chain = Chain.genesis(
-                    requested_config, self.private_key, officers=list(genesis_officers)
+                    requested_config,
+                    self.private_key,
+                    officers=list(self.genesis_officers),
                 )
             except ChainError as exc:
                 raise NodeError(f"cannot initialize genesis block: {exc}") from exc
@@ -170,12 +174,16 @@ class NodeService:
         }
         self._known_txids: set[str] = set()
         self._block_hashes: set[str] = set()
+        self._cached_state: LedgerState | None = None
+        self._cached_tip: str | None = None
         self._rebuild_tracking_locked()
 
     # -- construction helpers ----------------------------------------------
 
     @classmethod
-    def from_settings(cls, settings: Any) -> "NodeService":
+    def from_settings(
+        cls, settings: Any, *, genesis_officers: Iterable[str] = ()
+    ) -> "NodeService":
         initial = int(settings.mining_difficulty)
         chain_config = ChainConfig(
             network_id=settings.network_id,
@@ -186,6 +194,7 @@ class NodeService:
         return cls(
             settings.node_data_dir,
             chain_config=chain_config,
+            genesis_officers=genesis_officers,
             peers=settings.peers,
             network_token=settings.network_token,
             node_url=settings.node_url or None,
@@ -248,9 +257,19 @@ class NodeService:
             tx.txid for block in self.chain.blocks for tx in block.transactions
         }
         self._block_hashes = {block.hash for block in self.chain.blocks}
+        self._cached_state = None
+        self._cached_tip = None
+
+    def _committed_state_locked(self) -> LedgerState:
+        """Return the cached ledger state for the committed chain."""
+        tip = self.chain.tip_hash
+        if self._cached_state is None or self._cached_tip != tip:
+            self._cached_state = self.chain.replay_state()
+            self._cached_tip = tip
+        return self._cached_state
 
     def _revalidate_mempool_locked(self) -> list[Transaction]:
-        base = self.chain.replay_state()
+        base = self._committed_state_locked()
         dropped = self.mempool.revalidate(base, next_height=self.chain.height + 1)
         if dropped:
             self._stats["transactions_rejected"] += len(dropped)
@@ -258,16 +277,53 @@ class NodeService:
 
     def _commit_block_locked(self, block: Block) -> None:
         """Validate a candidate next block, persist it, then switch memory."""
-        candidate_blocks = self.chain.blocks + [block]
+        if block.height != self.chain.height + 1:
+            raise NodeValidationError(
+                f"block height must be {self.chain.height + 1}, got {block.height}"
+            )
+        if block.previous_hash != self.chain.tip_hash:
+            raise NodeValidationError("block does not extend local tip")
+        if block.difficulty != self.chain.next_difficulty:
+            raise NodeValidationError(
+                f"block difficulty {block.difficulty} does not match expected "
+                f"{self.chain.next_difficulty}"
+            )
+        if len(block.transactions) > self.max_tx_per_block:
+            raise NodeValidationError(
+                f"block has {len(block.transactions)} transactions; limit is "
+                f"{self.max_tx_per_block}"
+            )
         try:
-            validate_chain(candidate_blocks, self.chain.config, full=True)
-        except ChainError as exc:
-            raise NodeValidationError(str(exc)) from exc
+            block.verify()
+        except BlockError as exc:
+            raise NodeValidationError(f"invalid block: {exc}") from exc
+
+        # Incremental ledger validation on top of the cached committed state.
+        base = self._committed_state_locked()
+        next_state = base.copy()
+        seen_local: set[str] = set()
+        for tx in block.transactions:
+            try:
+                txid = tx.txid
+            except TransactionError as exc:
+                raise NodeValidationError(f"invalid transaction: {exc}") from exc
+            if txid in self._known_txids or txid in seen_local:
+                raise NodeValidationError(f"duplicate transaction {txid} in chain")
+            seen_local.add(txid)
+            try:
+                apply_transaction(next_state, tx, height=block.height)
+            except LedgerError as exc:
+                raise NodeValidationError(f"ledger validation failed: {exc}") from exc
+
         try:
             self.store.append_block(block)
         except ChainStoreError as exc:
             raise NodeError(f"cannot persist block: {exc}") from exc
-        self.chain = Chain(candidate_blocks, self.chain.config, validate=False)
+        self.chain = Chain(
+            self.chain.blocks + [block], self.chain.config, validate=False
+        )
+        self._cached_state = next_state
+        self._cached_tip = block.hash
         self._block_hashes.add(block.hash)
         for tx in block.transactions:
             self._known_txids.add(tx.txid)
@@ -279,7 +335,7 @@ class NodeService:
 
     def _readd_orphans_locked(self, orphaned: Iterable[Transaction]) -> int:
         readded = 0
-        base = self.chain.replay_state()
+        base = self._committed_state_locked()
         for tx in orphaned:
             if tx.type == "genesis" or tx.txid in self._known_txids:
                 continue
@@ -372,6 +428,35 @@ class NodeService:
             "transactions": [tx.to_dict() for tx in transactions],
         }
 
+    def pending_transactions(self) -> list[Transaction]:
+        """Return pending transactions in admission order."""
+        with self._lock:
+            return list(self.mempool.transactions())
+
+    def ledger_state(self, *, include_pending: bool = False) -> LedgerState:
+        """Replay the committed chain and optionally project pending txs."""
+        with self._lock:
+            state = self._committed_state_locked()
+            if not include_pending:
+                return state.copy()
+            projected = state.copy()
+            next_height = self.chain.height + 1
+            for tx in self.mempool.transactions():
+                try:
+                    apply_transaction(projected, tx, height=next_height)
+                except LedgerError:
+                    break
+            return projected
+
+    def is_chain_valid(self) -> bool:
+        """Return whether the full chain (including ledger rules) validates."""
+        with self._lock:
+            try:
+                validate_chain(self.chain.blocks, self.chain.config, full=True)
+            except ChainError:
+                return False
+            return True
+
     # -- transactions -------------------------------------------------------
 
     def submit_transaction(
@@ -404,7 +489,7 @@ class NodeService:
                     "txid": txid,
                     "reason": "transaction already known",
                 }
-            base = self.chain.replay_state()
+            base = self._committed_state_locked()
             try:
                 self.mempool.add(tx, base, next_height=self.chain.height + 1)
             except MempoolError as exc:
@@ -727,7 +812,7 @@ class NodeService:
         """Mine one block from the mempool (or explicit transactions)."""
         with self._lock:
             if transactions is None:
-                base = self.chain.replay_state()
+                base = self._committed_state_locked()
                 self.mempool.revalidate(base, next_height=self.chain.height + 1)
                 selected = self.mempool.transactions(limit=self.max_tx_per_block)
                 if not selected:
@@ -760,6 +845,36 @@ class NodeService:
         if broadcast:
             self._broadcast_block(block)
         return block
+
+    def reset_chain(self, genesis_officers: Iterable[str] | None = None) -> Chain:
+        """Replace the local chain with a fresh genesis block and clear pending txs."""
+        with self._lock:
+            if genesis_officers is not None:
+                self.genesis_officers = tuple(genesis_officers)
+            try:
+                new_chain = Chain.genesis(
+                    self.chain_config,
+                    self.private_key,
+                    officers=list(self.genesis_officers),
+                )
+            except ChainError as exc:
+                raise NodeError(f"cannot create fresh genesis block: {exc}") from exc
+            try:
+                self.store.reset(new_chain)
+            except ChainStoreError as exc:
+                raise NodeError(f"cannot persist reset chain: {exc}") from exc
+            self.chain = new_chain
+            self.mempool.clear()
+            self._rebuild_tracking_locked()
+            self._stats = {
+                "mined_blocks": 0,
+                "blocks_received": 0,
+                "transactions_accepted": 0,
+                "transactions_rejected": 0,
+                "reorgs": 0,
+                "bootstrap_adoptions": 0,
+            }
+            return new_chain
 
     # -- sync ---------------------------------------------------------------
 
