@@ -2,29 +2,34 @@
 
 The ledger validates and applies signed transactions in block order. It is a
 pure function of the chain: replaying the same blocks always produces the same
-state (voter registry, candidates, election lifecycle, tallies, nullifiers and
-sender nonces). Election results and eligibility are read from this state, not
-from SQLite.
+state (voter registry, candidates, election lifecycle, tallies, nullifiers,
+officer roles and sender nonces). Election results and eligibility are read
+from this state, not from SQLite.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Sequence
+from typing import Any, Sequence
 
 from .transaction import (
     TX_TYPES,
     Transaction,
     is_hex64,
     vote_nullifier,
+    voter_commitment,
 )
 
 GENESIS = "genesis"
 REGISTER_VOTER = "register_voter"
 ADD_CANDIDATE = "add_candidate"
+UPDATE_CANDIDATE = "update_candidate"
+DELETE_CANDIDATE = "delete_candidate"
 ELECTION_START = "election_start"
 ELECTION_PAUSE = "election_pause"
 ELECTION_END = "election_end"
 VOTE = "vote"
+ADD_OFFICER = "add_officer"
+REVOKE_OFFICER = "revoke_officer"
 
 ELECTION_STATUSES = frozenset({"not_started", "active", "paused", "ended"})
 
@@ -42,8 +47,10 @@ class LedgerState:
     officers: set[str] = field(default_factory=set)
     voters: dict[str, str] = field(default_factory=dict)  # voter_id -> wallet
     wallets: dict[str, str] = field(default_factory=dict)  # wallet -> voter_id
-    candidates: dict[str, dict[str, str]] = field(default_factory=dict)
+    voter_commitments: dict[str, str] = field(default_factory=dict)  # voter_id -> commitment
+    candidates: dict[str, dict[str, Any]] = field(default_factory=dict)
     election_status: str = "not_started"
+    election_updated_at: float | None = None
     tallies: dict[str, int] = field(default_factory=dict)
     nullifiers: set[str] = field(default_factory=set)
     votes: list[dict[str, Any]] = field(default_factory=list)
@@ -57,8 +64,10 @@ class LedgerState:
             officers=set(self.officers),
             voters=dict(self.voters),
             wallets=dict(self.wallets),
+            voter_commitments=dict(self.voter_commitments),
             candidates={key: dict(value) for key, value in self.candidates.items()},
             election_status=self.election_status,
+            election_updated_at=self.election_updated_at,
             tallies=dict(self.tallies),
             nullifiers=set(self.nullifiers),
             votes=[dict(vote) for vote in self.votes],
@@ -82,6 +91,13 @@ def _require_non_empty_string(payload: dict[str, Any], key: str) -> str:
     return value.strip()
 
 
+def _require_hex_address(payload: dict[str, Any], key: str = "wallet_address") -> str:
+    value = payload.get(key)
+    if not is_hex64(value):
+        raise LedgerError(f"payload.{key} must be a 64-hex address")
+    return value
+
+
 def _require_officer(state: LedgerState, sender: str, tx_type: str) -> None:
     if sender not in state.officers:
         raise LedgerError(f"{tx_type} requires an authorized officer key")
@@ -95,7 +111,16 @@ def _check_nonce(state: LedgerState, sender: str, nonce: int) -> None:
         )
 
 
-def _apply_genesis(state: LedgerState, tx: Transaction, sender: str, height: int) -> None:
+def _payload_matches_election(
+    state: LedgerState, payload: dict[str, Any], tx_type: str
+) -> None:
+    if "election_id" in payload and payload["election_id"] != state.election_id:
+        raise LedgerError(f"{tx_type} references unknown election")
+
+
+def _apply_genesis(
+    state: LedgerState, tx: Transaction, sender: str, height: int
+) -> None:
     if height != 0 or state.network_id is not None:
         raise LedgerError("genesis transaction is only allowed at height 0")
     payload = tx.payload
@@ -115,35 +140,54 @@ def _apply_genesis(state: LedgerState, tx: Transaction, sender: str, height: int
     state.network_id = network_id
     state.election_id = election_id.strip()
     state.officers = officers | {sender}
+    state.election_updated_at = float(tx.timestamp)
 
 
 def _apply_register_voter(
-    state: LedgerState, sender: str, payload: dict[str, Any]
+    state: LedgerState,
+    sender: str,
+    payload: dict[str, Any],
+    tx: Transaction,
 ) -> None:
     _require_officer(state, sender, REGISTER_VOTER)
     if state.election_status == "ended":
         raise LedgerError("cannot register voters after election ended")
+    _payload_matches_election(state, payload, REGISTER_VOTER)
     voter_id = payload.get("voter_id", payload.get("registration_id"))
     if not isinstance(voter_id, str) or not voter_id.strip():
         raise LedgerError("payload.voter_id must be a non-empty string")
     voter_id = voter_id.strip()
-    wallet_address = payload.get("wallet_address")
-    if not is_hex64(wallet_address):
-        raise LedgerError("payload.wallet_address must be a 64-hex address")
+    wallet_address = _require_hex_address(payload, "wallet_address")
     if voter_id in state.voters:
         raise LedgerError(f"voter already registered: {voter_id}")
     if wallet_address in state.wallets:
         raise LedgerError("wallet address already registered to another voter")
+
+    expected_commitment = voter_commitment(
+        state.election_id, voter_id, wallet_address
+    )
+    supplied_commitment = payload.get("commitment")
+    if supplied_commitment is not None:
+        if not isinstance(supplied_commitment, str):
+            raise LedgerError("payload.commitment must be a string")
+        if supplied_commitment != expected_commitment:
+            raise LedgerError("voter commitment does not match wallet")
+
     state.voters[voter_id] = wallet_address
     state.wallets[wallet_address] = voter_id
+    state.voter_commitments[voter_id] = expected_commitment
 
 
 def _apply_add_candidate(
-    state: LedgerState, sender: str, payload: dict[str, Any]
+    state: LedgerState,
+    sender: str,
+    payload: dict[str, Any],
+    tx: Transaction,
 ) -> None:
     _require_officer(state, sender, ADD_CANDIDATE)
     if state.election_status != "not_started":
         raise LedgerError("candidates are locked once the election has started")
+    _payload_matches_election(state, payload, ADD_CANDIDATE)
     candidate_id = _require_non_empty_string(payload, "candidate_id")
     full_name = _require_non_empty_string(payload, "full_name")
     manifesto = payload.get("manifesto", "")
@@ -151,21 +195,67 @@ def _apply_add_candidate(
         raise LedgerError("payload.manifesto must be a string")
     if candidate_id in state.candidates:
         raise LedgerError(f"candidate already exists: {candidate_id}")
+    timestamp = float(tx.timestamp)
     state.candidates[candidate_id] = {
         "candidate_id": candidate_id,
         "full_name": full_name,
         "manifesto": manifesto,
+        "created_at": timestamp,
+        "updated_at": timestamp,
     }
     state.tallies[candidate_id] = 0
 
 
-def _payload_matches_election(state: LedgerState, payload: dict[str, Any], tx_type: str) -> None:
-    if "election_id" in payload and payload["election_id"] != state.election_id:
-        raise LedgerError(f"{tx_type} references unknown election")
+def _apply_update_candidate(
+    state: LedgerState,
+    sender: str,
+    payload: dict[str, Any],
+    tx: Transaction,
+) -> None:
+    _require_officer(state, sender, UPDATE_CANDIDATE)
+    if state.election_status != "not_started":
+        raise LedgerError("candidates are locked once the election has started")
+    _payload_matches_election(state, payload, UPDATE_CANDIDATE)
+    candidate_id = _require_non_empty_string(payload, "candidate_id")
+    if candidate_id not in state.candidates:
+        raise LedgerError(f"unknown candidate: {candidate_id}")
+    if "full_name" not in payload and "manifesto" not in payload:
+        raise LedgerError("payload must contain full_name or manifesto to update")
+
+    existing = state.candidates[candidate_id]
+    updated = dict(existing)
+    if "full_name" in payload:
+        updated["full_name"] = _require_non_empty_string(payload, "full_name")
+    if "manifesto" in payload:
+        manifesto = payload["manifesto"]
+        if not isinstance(manifesto, str):
+            raise LedgerError("payload.manifesto must be a string")
+        updated["manifesto"] = manifesto
+    updated["updated_at"] = float(tx.timestamp)
+    state.candidates[candidate_id] = updated
+
+
+def _apply_delete_candidate(
+    state: LedgerState,
+    sender: str,
+    payload: dict[str, Any],
+) -> None:
+    _require_officer(state, sender, DELETE_CANDIDATE)
+    if state.election_status != "not_started":
+        raise LedgerError("candidates are locked once the election has started")
+    _payload_matches_election(state, payload, DELETE_CANDIDATE)
+    candidate_id = _require_non_empty_string(payload, "candidate_id")
+    if candidate_id not in state.candidates:
+        raise LedgerError(f"unknown candidate: {candidate_id}")
+    del state.candidates[candidate_id]
+    state.tallies.pop(candidate_id, None)
 
 
 def _apply_election_start(
-    state: LedgerState, sender: str, payload: dict[str, Any]
+    state: LedgerState,
+    sender: str,
+    payload: dict[str, Any],
+    tx: Transaction,
 ) -> None:
     _require_officer(state, sender, ELECTION_START)
     _payload_matches_election(state, payload, ELECTION_START)
@@ -174,10 +264,14 @@ def _apply_election_start(
             f"cannot start election from status {state.election_status}"
         )
     state.election_status = "active"
+    state.election_updated_at = float(tx.timestamp)
 
 
 def _apply_election_pause(
-    state: LedgerState, sender: str, payload: dict[str, Any]
+    state: LedgerState,
+    sender: str,
+    payload: dict[str, Any],
+    tx: Transaction,
 ) -> None:
     _require_officer(state, sender, ELECTION_PAUSE)
     _payload_matches_election(state, payload, ELECTION_PAUSE)
@@ -186,16 +280,21 @@ def _apply_election_pause(
             f"cannot pause election from status {state.election_status}"
         )
     state.election_status = "paused"
+    state.election_updated_at = float(tx.timestamp)
 
 
 def _apply_election_end(
-    state: LedgerState, sender: str, payload: dict[str, Any]
+    state: LedgerState,
+    sender: str,
+    payload: dict[str, Any],
+    tx: Transaction,
 ) -> None:
     _require_officer(state, sender, ELECTION_END)
     _payload_matches_election(state, payload, ELECTION_END)
     if state.election_status not in {"active", "paused"}:
         raise LedgerError(f"cannot end election from status {state.election_status}")
     state.election_status = "ended"
+    state.election_updated_at = float(tx.timestamp)
 
 
 def _apply_vote(
@@ -217,6 +316,9 @@ def _apply_vote(
     _payload_matches_election(state, payload, VOTE)
     election_id = payload.get("election_id", state.election_id)
     nullifier = vote_nullifier(election_id, sender)
+    supplied_nullifier = payload.get("nullifier")
+    if supplied_nullifier is not None and supplied_nullifier != nullifier:
+        raise LedgerError("vote nullifier does not match voter wallet")
     if nullifier in state.nullifiers:
         raise LedgerError("voter has already voted in this election")
 
@@ -227,12 +329,41 @@ def _apply_vote(
         {
             "nullifier": nullifier,
             "wallet_address": sender,
+            "voter_id": state.wallets.get(sender),
             "candidate_id": candidate_id,
             "election_id": election_id,
             "txid": tx.txid,
             "height": height,
         }
     )
+
+
+def _apply_add_officer(
+    state: LedgerState,
+    sender: str,
+    payload: dict[str, Any],
+) -> None:
+    _require_officer(state, sender, ADD_OFFICER)
+    _payload_matches_election(state, payload, ADD_OFFICER)
+    wallet_address = _require_hex_address(payload, "wallet_address")
+    if wallet_address in state.officers:
+        raise LedgerError("address is already an active officer")
+    state.officers.add(wallet_address)
+
+
+def _apply_revoke_officer(
+    state: LedgerState,
+    sender: str,
+    payload: dict[str, Any],
+) -> None:
+    _require_officer(state, sender, REVOKE_OFFICER)
+    _payload_matches_election(state, payload, REVOKE_OFFICER)
+    wallet_address = _require_hex_address(payload, "wallet_address")
+    if wallet_address not in state.officers:
+        raise LedgerError("address is not an active officer")
+    if len(state.officers) <= 1:
+        raise LedgerError("cannot revoke the last active officer")
+    state.officers.remove(wallet_address)
 
 
 def apply_transaction(
@@ -255,17 +386,25 @@ def apply_transaction(
     if tx.type == GENESIS:
         _apply_genesis(state, tx, sender, height)
     elif tx.type == REGISTER_VOTER:
-        _apply_register_voter(state, sender, tx.payload)
+        _apply_register_voter(state, sender, tx.payload, tx)
     elif tx.type == ADD_CANDIDATE:
-        _apply_add_candidate(state, sender, tx.payload)
+        _apply_add_candidate(state, sender, tx.payload, tx)
+    elif tx.type == UPDATE_CANDIDATE:
+        _apply_update_candidate(state, sender, tx.payload, tx)
+    elif tx.type == DELETE_CANDIDATE:
+        _apply_delete_candidate(state, sender, tx.payload)
     elif tx.type == ELECTION_START:
-        _apply_election_start(state, sender, tx.payload)
+        _apply_election_start(state, sender, tx.payload, tx)
     elif tx.type == ELECTION_PAUSE:
-        _apply_election_pause(state, sender, tx.payload)
+        _apply_election_pause(state, sender, tx.payload, tx)
     elif tx.type == ELECTION_END:
-        _apply_election_end(state, sender, tx.payload)
+        _apply_election_end(state, sender, tx.payload, tx)
     elif tx.type == VOTE:
         _apply_vote(state, tx, sender, tx.payload, height)
+    elif tx.type == ADD_OFFICER:
+        _apply_add_officer(state, sender, tx.payload)
+    elif tx.type == REVOKE_OFFICER:
+        _apply_revoke_officer(state, sender, tx.payload)
     else:  # pragma: no cover - guarded above
         raise LedgerError(f"unsupported transaction type: {tx.type}")
 
@@ -309,9 +448,20 @@ def replay_chain(
 
 
 __all__ = [
+    "ADD_CANDIDATE",
+    "ADD_OFFICER",
+    "DELETE_CANDIDATE",
+    "ELECTION_END",
+    "ELECTION_PAUSE",
+    "ELECTION_START",
     "ELECTION_STATUSES",
+    "GENESIS",
     "LedgerError",
     "LedgerState",
+    "REGISTER_VOTER",
+    "REVOKE_OFFICER",
+    "UPDATE_CANDIDATE",
+    "VOTE",
     "apply_block",
     "apply_transaction",
     "replay_chain",

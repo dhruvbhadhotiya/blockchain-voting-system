@@ -8,6 +8,9 @@ from flask import Blueprint, current_app, jsonify, render_template, request, url
 
 from auth import AuthSession
 from user_manager import RegistrationError
+from voting_engine import VotingEngineError
+
+from .portal import get_node, get_voting_engine
 from utils.security import (
     rate_limit, 
     require_csrf_token,
@@ -53,7 +56,13 @@ def register():
     
     # Use UserManager instead of DatabaseManager directly
     user_manager = current_app.config["USER_MANAGER"]
-    
+    node = get_node()
+    voting_engine = get_voting_engine()
+
+    ledger = node.ledger_state()
+    if ledger.election_status == "ended":
+        return jsonify({"error": "Registration is closed: election has ended"}), HTTPStatus.CONFLICT
+
     try:
         # UserManager.register_user expects these exact parameters
         credentials = user_manager.register_user(
@@ -66,9 +75,21 @@ def register():
             address=payload['address'],
             password=payload['password']
         )
-        
+
+        # Record the voter commitment + wallet on-chain (officer/node signed).
+        try:
+            voting_engine.register_voter(
+                voter_id=credentials["registration_id"],
+                wallet_address=credentials["wallet_address"],
+                signer_private_key=node.private_key,
+                mine=True,
+            )
+        except VotingEngineError as exc:
+            current_app.logger.error(f"On-chain voter registration failed: {exc}")
+            return jsonify({"error": f"On-chain registration failed: {exc}"}), HTTPStatus.CONFLICT
+
         print(f"User created successfully: {credentials['registration_id']}")
-        
+
         return jsonify({
             "message": "Registration successful",
             "registration_id": credentials['registration_id'],

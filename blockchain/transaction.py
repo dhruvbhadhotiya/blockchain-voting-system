@@ -14,10 +14,14 @@ TX_TYPES = frozenset(
         "genesis",
         "register_voter",
         "add_candidate",
+        "update_candidate",
+        "delete_candidate",
         "election_start",
         "election_pause",
         "election_end",
         "vote",
+        "add_officer",
+        "revoke_officer",
     }
 )
 
@@ -216,12 +220,27 @@ def vote_nullifier(election_id: str, wallet_address: str) -> str:
     )
 
 
+def voter_commitment(
+    election_id: str, voter_id: str, wallet_address: str
+) -> str:
+    """Deterministic on-chain commitment binding a voter id to a wallet."""
+    return hash_dict(
+        {
+            "domain": "voter-commitment",
+            "election_id": election_id,
+            "voter_id": voter_id,
+            "wallet_address": wallet_address,
+        }
+    )
+
+
 __all__ = [
     "TX_TYPES",
     "Transaction",
     "TransactionError",
     "create_genesis_transaction",
     "vote_nullifier",
+    "voter_commitment",
     "is_hex64",
     "CryptoError",
 ]

@@ -8,7 +8,6 @@ import threading
 import time
 
 from auth import AuthSession
-from blockchain.blockchain import Blockchain
 from blockchain.node import NodeService
 from config import load_settings
 import database as db_module
@@ -22,6 +21,7 @@ from routes import (
     results_blueprint,
     voting_blueprint,
 )  # type: ignore[attr-defined]
+from routes.portal import sync_officers_to_chain
 from officer_manager import OfficerManager
 from user_manager import UserManager
 from voting_engine import VotingEngine
@@ -56,18 +56,34 @@ def create_app() -> Flask:
     database_manager = DatabaseManager(settings.database_path)
     user_manager = UserManager(database_manager)
     officer_manager = OfficerManager(database_manager)
-    blockchain = Blockchain(chain_file=settings.blockchain_path)
+
+    # Ensure legacy accounts have secp256k1 keys before seeding genesis roles.
+    for user in database_manager.list_users():
+        user_manager.ensure_signing_key(user)
+    existing_officers = officer_manager.ensure_all_signing_keys()
+    genesis_officers = [
+        officer.wallet_address for officer in existing_officers if officer.wallet_address
+    ]
+
+    node_service = NodeService.from_settings(
+        settings, genesis_officers=genesis_officers
+    )
     voting_engine = VotingEngine(
-        blockchain,
+        node_service,
         database_manager,
         auto_mine_threshold=settings.auto_mine_threshold,
     )
-    node_service = NodeService.from_settings(settings)
+
+    # Keep the SQLite cache and on-chain officer roles aligned with the chain.
+    try:
+        sync_officers_to_chain(database_manager, officer_manager, voting_engine, node_service)
+        database_manager.rebuild_chain_cache(node_service.ledger_state())
+    except Exception:  # pragma: no cover - startup reconciliation is best effort
+        app.logger.exception("Failed to reconcile startup state with chain")
 
     app.config["DATABASE_MANAGER"] = database_manager
     app.config["USER_MANAGER"] = user_manager
     app.config["OFFICER_MANAGER"] = officer_manager
-    app.config["BLOCKCHAIN"] = blockchain
     app.config["VOTING_ENGINE"] = voting_engine
     app.config["NODE"] = node_service
 
@@ -103,24 +119,24 @@ def create_app() -> Flask:
         # Skip security checks for static files
         if request.endpoint and request.endpoint == 'static':
             return
-        
+
         # Add CSRF token to session for authenticated users
         if AuthSession.current_user():
             generate_csrf_token()
-    
+
     @app.after_request
     def after_request(response):
         """Add security headers to all responses."""
         if current_app.config.get('SECURITY_HEADERS', True):
             return security_headers(response)
         return response
-    
+
     # CSRF token endpoint
     @app.route('/csrf-token')
     def csrf_token():
         """Get CSRF token for client-side forms."""
         return jsonify({'csrf_token': generate_csrf_token()})
-    
+
     # Start background cleanup task for rate limiting
     def start_cleanup_task():
         """Background task to cleanup rate limiting storage."""
@@ -130,7 +146,7 @@ def create_app() -> Flask:
                 cleanup_rate_limit_storage()
             except Exception as e:
                 app.logger.error(f"Cleanup task error: {e}")
-    
+
     if settings.enable_rate_limiting:
         cleanup_thread = threading.Thread(target=start_cleanup_task, daemon=True)
         cleanup_thread.start()

@@ -12,8 +12,11 @@ from flask import Blueprint, current_app, jsonify, redirect, render_template, re
 from auth import AuthSession
 from auth.decorators import login_required, roles_required
 from officer_manager import OfficerError
+from voting_engine import GovernanceError
 from utils.security import require_csrf_token
 from utils.security_middleware import get_security_stats, security_events, blocked_ips
+
+from .portal import get_node, get_voting_engine, set_officer_role_on_chain
 
 admin_blueprint = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -260,10 +263,22 @@ def reset_blockchain():
     if payload.get("confirm") is not True:
         return jsonify({"error": "Confirmation required"}), HTTPStatus.BAD_REQUEST
 
-    blockchain = current_app.config["BLOCKCHAIN"]
-    blockchain.reset_chain()
-
+    node = get_node()
     database_manager = current_app.config["DATABASE_MANAGER"]
+    officer_manager = _officer_manager()
+    officers = officer_manager.ensure_all_signing_keys()
+    genesis_officers = [
+        officer.wallet_address
+        for officer in officers
+        if officer.is_active and officer.wallet_address
+    ]
+    try:
+        node.reset_chain(genesis_officers=genesis_officers)
+    except Exception as exc:  # pragma: no cover - persistence failure path
+        current_app.logger.error("Blockchain reset failed: %s", exc)
+        return jsonify({"error": f"Blockchain reset failed: {exc}"}), HTTPStatus.INTERNAL_SERVER_ERROR
+    database_manager.rebuild_chain_cache(node.ledger_state())
+
     actor = AuthSession.current_user() or "admin"
     database_manager.add_audit_log(actor=actor, action="admin_blockchain_reset", details="Blockchain reset to genesis")
 
@@ -301,8 +316,9 @@ def create_officer():
     username = payload.get("username", "")
     full_name = payload.get("full_name", "")
     password = payload.get("password", "")
+    manager = _officer_manager()
     try:
-        officer = _officer_manager().create_officer(
+        officer = manager.create_officer(
             username=username, full_name=full_name, password=password
         )
     except OfficerError as error:
@@ -313,6 +329,21 @@ def create_officer():
             else HTTPStatus.BAD_REQUEST
         )
         return jsonify({"error": message}), status
+
+    try:
+        set_officer_role_on_chain(
+            get_voting_engine(),
+            get_node(),
+            officer.wallet_address,
+            True,
+            mine=True,
+        )
+    except Exception as error:  # keep DB and chain consistent
+        manager.delete_officer(officer.username)
+        return (
+            jsonify({"error": f"Unable to authorize officer on-chain: {error}"}),
+            HTTPStatus.CONFLICT,
+        )
 
     actor = AuthSession.current_user() or "admin"
     current_app.config["DATABASE_MANAGER"].add_audit_log(
@@ -334,6 +365,8 @@ def update_officer(username: str):
     )
     if officer is None:
         return jsonify({"error": "Officer not found"}), HTTPStatus.NOT_FOUND
+    officer = manager.ensure_signing_key(officer)
+    previous_active = officer.is_active
 
     changed: list[str] = []
     try:
@@ -357,6 +390,22 @@ def update_officer(username: str):
     if not changed:
         return jsonify({"error": "Provide full_name, password, or is_active"}), HTTPStatus.BAD_REQUEST
 
+    if "is_active" in changed:
+        try:
+            set_officer_role_on_chain(
+                get_voting_engine(),
+                get_node(),
+                officer.wallet_address,
+                officer.is_active,
+                mine=True,
+            )
+        except GovernanceError as error:
+            manager.set_active(officer.username, previous_active)
+            return (
+                jsonify({"error": f"Unable to update officer role on-chain: {error}"}),
+                HTTPStatus.CONFLICT,
+            )
+
     actor = AuthSession.current_user() or "admin"
     current_app.config["DATABASE_MANAGER"].add_audit_log(
         actor=actor,
@@ -371,6 +420,24 @@ def update_officer(username: str):
 @roles_required("admin")
 def delete_officer(username: str):
     manager = _officer_manager()
+    normalized = manager.normalize_username(username)
+    officer = manager.database.get_officer_by_username(normalized)
+    if officer is None:
+        return jsonify({"error": "Officer not found"}), HTTPStatus.NOT_FOUND
+    officer = manager.ensure_signing_key(officer)
+    try:
+        set_officer_role_on_chain(
+            get_voting_engine(),
+            get_node(),
+            officer.wallet_address,
+            False,
+            mine=True,
+        )
+    except GovernanceError as error:
+        return (
+            jsonify({"error": f"Unable to revoke officer on-chain: {error}"}),
+            HTTPStatus.CONFLICT,
+        )
     if not manager.delete_officer(username):
         return jsonify({"error": "Officer not found"}), HTTPStatus.NOT_FOUND
     actor = AuthSession.current_user() or "admin"
@@ -404,15 +471,17 @@ def list_users():
 @login_required
 @roles_required("admin")
 def system_status():
-    blockchain = current_app.config["BLOCKCHAIN"]
-    database_manager = current_app.config["DATABASE_MANAGER"]
+    node = get_node()
+    state = node.ledger_state()
     return (
         jsonify(
             {
-                "blockchain_valid": blockchain.is_chain_valid(),
-                "total_blocks": len(blockchain.chain),
-                "pending_transactions": len(blockchain.pending_transactions),
-                "registered_voters": database_manager.count_users(),
+                "blockchain_valid": node.is_chain_valid(),
+                "total_blocks": len(node.chain.blocks),
+                "pending_transactions": len(node.pending_transactions()),
+                "registered_voters": len(state.voters),
+                "height": node.chain.height,
+                "mempool_size": len(node.pending_transactions()),
             }
         ),
         HTTPStatus.OK,

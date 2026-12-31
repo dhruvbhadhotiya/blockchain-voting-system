@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import itertools
 import os
-import time
 import uuid
 from string import ascii_uppercase
 from datetime import date
@@ -13,7 +12,6 @@ from typing import Any, Dict
 import pytest
 
 from app import create_app
-from blockchain.blockchain import Transaction
 
 _counter = itertools.count(1)
 
@@ -51,6 +49,7 @@ def app(monkeypatch: pytest.MonkeyPatch, tmp_path: os.PathLike[str]):
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setenv("BLOCKCHAIN_PATH", str(blockchain_path))
     monkeypatch.setenv("BACKUP_DIR", str(tmp_dir / "backups"))
+    monkeypatch.setenv("MINING_DIFFICULTY", "0")
     app = create_app()
     app.config.update(TESTING=True)
     yield app
@@ -115,8 +114,26 @@ def _create_candidate(app, candidate_id: str, officer=None) -> None:
     assert response.status_code == 201
 
 
+def _election_action(app, action: str, officer=None) -> dict[str, Any]:
+    username, password = officer or _create_officer(app)
+    officer_client = app.test_client()
+    login_response = officer_client.post(
+        "/officer/login",
+        json={"username": username, "password": password},
+    )
+    assert login_response.status_code == 200
+    response = officer_client.post(
+        "/officer/election/control",
+        json={"action": action},
+    )
+    assert response.status_code == 200
+    return response.get_json()
+
+
 def test_voter_registration_login_and_vote_flow(client, app):
-    _create_candidate(app, "candidate-1")
+    flow_officer = _create_officer(app, username="flow_officer")
+    _create_candidate(app, "candidate-1", flow_officer)
+    _election_action(app, "start", flow_officer)
     credentials = _register_user(client)
 
     login_response = client.post(
@@ -152,9 +169,10 @@ def test_voter_registration_login_and_vote_flow(client, app):
     assert "already" in duplicate_data["error"].lower()
 
     with app.app_context():
-        blockchain = app.config["BLOCKCHAIN"]
+        node = app.config["NODE"]
         db_manager = app.config["DATABASE_MANAGER"]
-        assert len(blockchain.pending_transactions) == 1
+        assert len(node.pending_transactions()) == 1
+        assert node.ledger_state(include_pending=True).total_votes == 1
         assert db_manager.count_users() >= 1
 
     results_response = client.get("/results/summary")
@@ -208,10 +226,11 @@ def test_officer_routes_require_login_then_allow(monkeypatch, app):
 def test_officer_can_mine_pending_transactions(app):
     officer = _create_officer(app, username="mining_officer")
     _create_candidate(app, "candidate-2", officer)
+    _election_action(app, "start", officer)
     client = app.test_client()
     credentials = _register_user(client)
 
-    client.post(
+    login_response = client.post(
         "/registration/login",
         json={
             "registration_id": credentials["registration_id"],
@@ -219,7 +238,14 @@ def test_officer_can_mine_pending_transactions(app):
             "private_key": credentials["private_key"],
         },
     )
-    client.post("/voting/transactions", json={"candidate_id": "candidate-2"})
+    assert login_response.status_code == 200
+    vote_response = client.post(
+        "/voting/transactions", json={"candidate_id": "candidate-2"}
+    )
+    assert vote_response.status_code == 202
+    vote_data = vote_response.get_json()
+    assert vote_data["status"] == "pending"
+    assert vote_data["pending_count"] == 1
 
     login_response = client.post(
         "/officer/login",
@@ -235,6 +261,11 @@ def test_officer_can_mine_pending_transactions(app):
     data = mine_response.get_json()
     assert data["mined"] is True
     assert data["pending_transactions"] == 0
+
+    summary = client.get("/results/summary").get_json()
+    assert summary["total_votes_cast"] == 1
+    assert summary["results"]["candidate-2"] == 1
+    assert summary["pending_transactions"] == 0
 
 
 def test_officer_candidate_crud_and_audit_logs(app):
@@ -487,19 +518,15 @@ def test_admin_settings_backup_restore_and_reset_flow(app):
     )
     assert restore_response.status_code == 200
 
+    registration_response = client.post(
+        "/registration/register", json=_registration_payload()
+    )
+    assert registration_response.status_code == 201
+
     with app.app_context():
-        blockchain = app.config["BLOCKCHAIN"]
-        blockchain.difficulty = 0
-        blockchain.add_transaction(
-            Transaction(
-                voter_address="test-address",
-                candidate_id="candidate-test",
-                vote_signature="sig",
-                timestamp=time.time(),
-            )
-        )
-        blockchain.mine_pending_transactions()
-        assert len(blockchain.chain) > 1
+        node = app.config["NODE"]
+        assert len(node.chain.blocks) > 1
+        assert len(node.ledger_state().voters) >= 1
 
     reset_response = client.post(
         "/admin/blockchain/reset",
@@ -508,6 +535,7 @@ def test_admin_settings_backup_restore_and_reset_flow(app):
     assert reset_response.status_code == 200
 
     with app.app_context():
-        blockchain = app.config["BLOCKCHAIN"]
-        assert len(blockchain.chain) == 1
-        assert not blockchain.pending_transactions
+        node = app.config["NODE"]
+        assert len(node.chain.blocks) == 1
+        assert not node.pending_transactions()
+        assert len(node.ledger_state().voters) == 0

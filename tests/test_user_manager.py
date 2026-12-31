@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from blockchain.blockchain import hash_dict
+from blockchain.crypto import private_key_to_address
 from database import DatabaseManager
 from user_manager import RegistrationError, UserManager
 
@@ -40,16 +40,28 @@ def test_register_user_success(user_manager: UserManager) -> None:
     assert stored is not None
     assert stored.full_name == data["full_name"]
 
-    expected_wallet_payload = {
-        "aadhaar": data["aadhaar_number"],
-        "epic": data["epic_number"],
-        "dob": data["date_of_birth"].isoformat(),
-    }
-    expected_wallet = hash_dict({**expected_wallet_payload, "salt": "BLOCKCHAIN_VOTING_SYSTEM_SALT"})
+    expected_wallet = private_key_to_address(result["private_key"])
     assert result["wallet_address"] == expected_wallet
+    assert stored.wallet_address == expected_wallet
+    assert stored.private_key == result["private_key"]
+    assert len(result["private_key"]) == 64
 
     assert user_manager.authenticate(result["registration_id"], data["password"])
     assert user_manager.verify_private_key(result["registration_id"], result["private_key"])
+
+
+def test_wallet_address_is_derived_from_secp256k1_key(user_manager: UserManager) -> None:
+    first = user_manager.register_user(**_valid_registration_data())
+    data = _valid_registration_data()
+    data["aadhaar_number"] = "987654321098"
+    data["epic_number"] = "XYZ9876543"
+    data["email"] = "bob@example.com"
+    second = user_manager.register_user(**data)
+
+    assert first["private_key"] != second["private_key"]
+    assert first["wallet_address"] != second["wallet_address"]
+    assert first["wallet_address"] == private_key_to_address(first["private_key"])
+    assert second["wallet_address"] == private_key_to_address(second["private_key"])
 
 
 def test_duplicate_aadhaar_rejected(user_manager: UserManager) -> None:

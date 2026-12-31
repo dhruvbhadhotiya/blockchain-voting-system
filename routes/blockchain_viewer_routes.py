@@ -1,11 +1,17 @@
-"""Blockchain viewer routes."""
+"""Blockchain viewer routes backed by the node chain (Phase 3)."""
 from __future__ import annotations
 
 import time
 from datetime import datetime
 from http import HTTPStatus
+from typing import Any
 
 from flask import Blueprint, current_app, jsonify, render_template, request
+
+from blockchain.block import BlockError
+from blockchain.serialization import serialize_block, serialize_transaction
+
+from .portal import get_node
 
 blockchain_viewer_blueprint = Blueprint(
     "blockchain_viewer", __name__, url_prefix="/blockchain"
@@ -17,23 +23,23 @@ def render_blockchain_page():
     return render_template("blockchain_viewer.html")
 
 
-def _serialize_block(block) -> dict:
-    data = block.to_dict()
-    data["transaction_count"] = len(block.transactions)
-    return data
+def _serialize_block(block: Any) -> dict[str, Any]:
+    return serialize_block(block)
 
 
 @blockchain_viewer_blueprint.get("/chain")
 def chain_overview():
-    blockchain = current_app.config["BLOCKCHAIN"]
-    chain_data = [_serialize_block(block) for block in blockchain.chain]
+    node = get_node()
+    chain_data = [serialize_block(block) for block in node.chain.blocks]
     return (
         jsonify(
             {
                 "length": len(chain_data),
-                "valid": blockchain.is_chain_valid(),
+                "valid": node.is_chain_valid(),
                 "blocks": chain_data,
-                "pending_transactions": [txn.to_dict() for txn in blockchain.pending_transactions],
+                "pending_transactions": [
+                    serialize_transaction(tx) for tx in node.pending_transactions()
+                ],
             }
         ),
         HTTPStatus.OK,
@@ -42,11 +48,11 @@ def chain_overview():
 
 @blockchain_viewer_blueprint.get("/blocks/<int:index>")
 def block_detail(index: int):
-    blockchain = current_app.config["BLOCKCHAIN"]
-    if index < 0 or index >= len(blockchain.chain):
+    node = get_node()
+    if index < 0 or index >= len(node.chain.blocks):
         return jsonify({"error": "Block index out of range"}), HTTPStatus.NOT_FOUND
-    block = blockchain.chain[index]
-    return jsonify(_serialize_block(block)), HTTPStatus.OK
+    block = node.chain.blocks[index]
+    return jsonify(serialize_block(block)), HTTPStatus.OK
 
 
 @blockchain_viewer_blueprint.get("/search")
@@ -54,175 +60,202 @@ def search_blockchain():
     """Search blockchain with advanced filters."""
     query = request.args.get("q", "").strip()
     search_type = request.args.get("type", "auto")
-    
-    # Advanced filters
+
     date_from = request.args.get("date_from")
     date_to = request.args.get("date_to")
     min_transactions = request.args.get("min_transactions", type=int)
     max_transactions = request.args.get("max_transactions", type=int)
     exclude_genesis = request.args.get("exclude_genesis") == "true"
     exclude_empty = request.args.get("exclude_empty") == "true"
-    
+
     if not query:
         return jsonify({"error": "Search query is required"}), HTTPStatus.BAD_REQUEST
 
-    blockchain = current_app.config["BLOCKCHAIN"]
-    matches = []
+    node = get_node()
+    matches: list[dict[str, Any]] = []
 
     try:
-        # Convert date strings to timestamps if provided
         timestamp_from = None
         timestamp_to = None
         if date_from:
-            timestamp_from = datetime.fromisoformat(date_from.replace('T', ' ')).timestamp()
+            timestamp_from = datetime.fromisoformat(date_from.replace("T", " ")).timestamp()
         if date_to:
-            timestamp_to = datetime.fromisoformat(date_to.replace('T', ' ')).timestamp()
+            timestamp_to = datetime.fromisoformat(date_to.replace("T", " ")).timestamp()
 
-        for block in blockchain.chain:
-            # Apply filters
-            if exclude_genesis and block.index == 0:
+        for block in node.chain.blocks:
+            if exclude_genesis and block.height == 0:
                 continue
-                
+
             transaction_count = len(block.transactions) if block.transactions else 0
-            
             if exclude_empty and transaction_count == 0:
                 continue
-                
             if min_transactions is not None and transaction_count < min_transactions:
                 continue
-                
             if max_transactions is not None and transaction_count > max_transactions:
                 continue
-                
-            if timestamp_from and block.timestamp < timestamp_from:
+            if timestamp_from is not None and block.timestamp < timestamp_from:
                 continue
-                
-            if timestamp_to and block.timestamp > timestamp_to:
+            if timestamp_to is not None and block.timestamp > timestamp_to:
                 continue
 
-            # Search logic based on type
             if search_type == "auto":
-                # Auto-detect search type
                 if query.isdigit():
-                    # Block number search
-                    if block.index == int(query):
-                        matches.append({
-                            "type": "block",
-                            "block": _block_to_dict(block),
-                            "match_reason": f"Block number: {query}"
-                        })
-                elif len(query) == 64:  # Likely a hash
-                    # Hash search
+                    if block.height == int(query):
+                        matches.append(
+                            {
+                                "type": "block",
+                                "block": serialize_block(block),
+                                "match_reason": f"Block number: {query}",
+                            }
+                        )
+                elif len(query) == 64:
                     if block.hash == query or block.previous_hash == query:
-                        matches.append({
-                            "type": "block",
-                            "block": _block_to_dict(block),
-                            "match_reason": f"Hash match: {query[:16]}..."
-                        })
+                        matches.append(
+                            {
+                                "type": "block",
+                                "block": serialize_block(block),
+                                "match_reason": f"Hash match: {query[:16]}...",
+                            }
+                        )
+                    else:
+                        _search_transactions(block, query, matches)
                 else:
-                    # Search in transactions for wallet address or candidate
                     _search_transactions(block, query, matches)
             elif search_type == "block" and query.isdigit():
-                if block.index == int(query):
-                    matches.append({
-                        "type": "block",
-                        "block": _block_to_dict(block),
-                        "match_reason": f"Block number: {query}"
-                    })
+                if block.height == int(query):
+                    matches.append(
+                        {
+                            "type": "block",
+                            "block": serialize_block(block),
+                            "match_reason": f"Block number: {query}",
+                        }
+                    )
             elif search_type == "hash":
                 if block.hash == query or block.previous_hash == query:
-                    matches.append({
-                        "type": "block",
-                        "block": _block_to_dict(block),
-                        "match_reason": f"Hash match: {query[:16]}..."
-                    })
+                    matches.append(
+                        {
+                            "type": "block",
+                            "block": serialize_block(block),
+                            "match_reason": f"Hash match: {query[:16]}...",
+                        }
+                    )
+                else:
+                    _search_transactions(block, query, matches)
             elif search_type in ["address", "candidate"]:
                 _search_transactions(block, query, matches)
 
-        return jsonify({
-            "matches": matches,
-            "total_found": len(matches),
-            "query": query,
-            "search_type": search_type
-        }), HTTPStatus.OK
+        return jsonify(
+            {
+                "matches": matches,
+                "total_found": len(matches),
+                "query": query,
+                "search_type": search_type,
+            }
+        ), HTTPStatus.OK
 
     except Exception as e:
         current_app.logger.error(f"Search error: {e}")
         return jsonify({"error": "Search failed"}), HTTPStatus.INTERNAL_SERVER_ERROR
 
 
-def _search_transactions(block, query, matches):
-    """Search transactions within a block."""
+def _transaction_haystack(transaction: dict[str, Any]) -> list[str]:
+    values: list[str] = [
+        str(transaction.get("type", "")),
+        str(transaction.get("sender_address", "")),
+        str(transaction.get("from_pubkey", "")),
+        str(transaction.get("signature", "")),
+        str(transaction.get("txid", "")),
+    ]
+    payload = transaction.get("payload")
+    if isinstance(payload, dict):
+        values.extend(str(value) for value in payload.values())
+    for key in (
+        "candidate_id",
+        "voter_address",
+        "full_name",
+        "manifesto",
+        "wallet_address",
+        "voter_id",
+        "election_id",
+    ):
+        if transaction.get(key) is not None:
+            values.append(str(transaction[key]))
+    return values
+
+
+def _search_transactions(block: Any, query: str, matches: list[dict[str, Any]]) -> None:
+    """Search serialized transactions within a block."""
+    needle = query.lower()
     for transaction in block.transactions:
-        if (query in transaction.get("voter_address", "") or 
-            query in transaction.get("candidate_id", "") or
-            query in transaction.get("vote_signature", "")):
-            
-            matches.append({
-                "type": "transaction",
-                "block_index": block.index,
-                "transaction": transaction,
-                "match_reason": f"Transaction match in block #{block.index}"
-            })
+        data = serialize_transaction(transaction)
+        if any(needle in value.lower() for value in _transaction_haystack(data)):
+            matches.append(
+                {
+                    "type": "transaction",
+                    "block_index": block.height,
+                    "transaction": data,
+                    "match_reason": f"Transaction match in block #{block.height}",
+                }
+            )
 
 
-def _block_to_dict(block):
-    """Convert block object to dictionary."""
-    return {
-        "index": block.index,
-        "timestamp": block.timestamp,
-        "transactions": block.transactions,
-        "previous_hash": block.previous_hash,
-        "hash": block.hash,
-        "nonce": block.nonce,
-        "transaction_count": len(block.transactions) if block.transactions else 0
-    }
+def _block_to_dict(block: Any) -> dict[str, Any]:
+    return serialize_block(block)
 
 
 @blockchain_viewer_blueprint.get("/validate")
 def validate_blockchain():
     """Enhanced blockchain validation with detailed integrity report."""
-    blockchain = current_app.config["BLOCKCHAIN"]
-    
-    is_valid = blockchain.is_chain_valid()
-    details = {
+    node = get_node()
+    chain = node.chain.blocks
+    is_valid = node.is_chain_valid()
+    details: dict[str, Any] = {
         "verified_blocks": 0,
-        "total_blocks": len(blockchain.chain),
+        "total_blocks": len(chain),
         "invalid_blocks": [],
-        "validation_timestamp": time.time()
+        "validation_timestamp": time.time(),
     }
-    
-    # Detailed validation
-    for i, block in enumerate(blockchain.chain):
-        if i == 0:  # Genesis block
+
+    for index, block in enumerate(chain):
+        if index == 0:
+            try:
+                block.verify()
+            except BlockError as exc:
+                details["invalid_blocks"].append(
+                    {"index": index, "issue": f"Invalid genesis block: {exc}"}
+                )
+                continue
             details["verified_blocks"] += 1
             continue
-            
-        # Verify previous hash link
-        if block.previous_hash != blockchain.chain[i - 1].hash:
-            details["invalid_blocks"].append({
-                "index": i,
-                "issue": "Invalid previous hash link"
-            })
+
+        if block.previous_hash != chain[index - 1].hash:
+            details["invalid_blocks"].append(
+                {"index": index, "issue": "Invalid previous hash link"}
+            )
             continue
-            
-        # Verify block hash
-        if block.hash != block.calculate_hash():
-            details["invalid_blocks"].append({
-                "index": i,
-                "issue": "Invalid block hash"
-            })
+        try:
+            block.verify()
+        except BlockError as exc:
+            details["invalid_blocks"].append(
+                {"index": index, "issue": f"Invalid block: {exc}"}
+            )
             continue
-            
         details["verified_blocks"] += 1
-    
+
     details["valid_blocks"] = details["verified_blocks"]
-    
+    score = (
+        (details["verified_blocks"] / details["total_blocks"]) * 100
+        if details["total_blocks"]
+        else 0.0
+    )
+
     return (
-        jsonify({
-            "valid": is_valid,
-            "details": details,
-            "integrity_score": (details["verified_blocks"] / details["total_blocks"]) * 100
-        }),
+        jsonify(
+            {
+                "valid": is_valid,
+                "details": details,
+                "integrity_score": score,
+            }
+        ),
         HTTPStatus.OK,
     )

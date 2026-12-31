@@ -37,6 +37,7 @@ class DatabaseManager:
                     password_hash TEXT NOT NULL,
                     wallet_address TEXT NOT NULL UNIQUE,
                     private_key_hash TEXT NOT NULL,
+                    private_key TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
@@ -51,6 +52,8 @@ class DatabaseManager:
                     full_name TEXT NOT NULL,
                     password_hash TEXT NOT NULL,
                     is_active INTEGER NOT NULL DEFAULT 1,
+                    wallet_address TEXT NOT NULL DEFAULT '',
+                    private_key TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
@@ -102,12 +105,28 @@ class DatabaseManager:
                 """
             )
 
+            # Forward-migrate databases created before Phase 3 added signing keys.
+            self._ensure_column(conn, "users", "private_key", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "officers", "wallet_address", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "officers", "private_key", "TEXT NOT NULL DEFAULT ''")
+
             state_row = conn.execute("SELECT id FROM election_state WHERE id = 1").fetchone()
             if state_row is None:
                 conn.execute(
                     "INSERT INTO election_state (id, status, updated_at) VALUES (1, ?, ?)",
                     ("not_started", utcnow().isoformat()),
                 )
+
+    @staticmethod
+    def _ensure_column(
+        conn: sqlite3.Connection, table: str, column: str, definition: str
+    ) -> None:
+        columns = {
+            row["name"]
+            for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        if column not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
     @contextmanager
     def connection(self) -> Generator[sqlite3.Connection, None, None]:
@@ -138,10 +157,11 @@ class DatabaseManager:
                     password_hash,
                     wallet_address,
                     private_key_hash,
+                    private_key,
                     created_at,
                     updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user.registration_id,
@@ -155,6 +175,7 @@ class DatabaseManager:
                     user.password_hash,
                     user.wallet_address,
                     user.private_key_hash,
+                    user.private_key,
                     user.created_at.isoformat(),
                     user.updated_at.isoformat(),
                 ),
@@ -183,10 +204,39 @@ class DatabaseManager:
             private_key_hash=row["private_key_hash"],
             created_at=created_at,
             updated_at=updated_at,
+            private_key=row["private_key"] if "private_key" in row.keys() else "",
         )
 
     def get_user_by_registration_id(self, registration_id: str) -> Optional[User]:
         with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE registration_id = ?", (registration_id,)
+            ).fetchone()
+        return self._row_to_user(row)
+
+    def update_user_keys(
+        self,
+        registration_id: str,
+        *,
+        wallet_address: str,
+        private_key: str,
+        private_key_hash: str,
+    ) -> Optional[User]:
+        with self.connection() as conn:
+            conn.execute(
+                """
+                UPDATE users
+                SET wallet_address = ?, private_key = ?, private_key_hash = ?, updated_at = ?
+                WHERE registration_id = ?
+                """,
+                (
+                    wallet_address,
+                    private_key,
+                    private_key_hash,
+                    utcnow().isoformat(),
+                    registration_id,
+                ),
+            )
             row = conn.execute(
                 "SELECT * FROM users WHERE registration_id = ?", (registration_id,)
             ).fetchone()
@@ -257,6 +307,8 @@ class DatabaseManager:
             is_active=bool(row["is_active"]),
             created_at=datetime.fromisoformat(row["created_at"]),
             updated_at=datetime.fromisoformat(row["updated_at"]),
+            wallet_address=row["wallet_address"] if "wallet_address" in row.keys() else "",
+            private_key=row["private_key"] if "private_key" in row.keys() else "",
         )
 
     def add_officer(self, officer: Officer) -> Officer:
@@ -267,15 +319,18 @@ class DatabaseManager:
             cursor = conn.execute(
                 """
                 INSERT INTO officers (
-                    username, full_name, password_hash, is_active, created_at, updated_at
+                    username, full_name, password_hash, is_active,
+                    wallet_address, private_key, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     officer.username,
                     officer.full_name,
                     officer.password_hash,
                     1 if officer.is_active else 0,
+                    officer.wallet_address,
+                    officer.private_key,
                     officer.created_at.isoformat(),
                     officer.updated_at.isoformat(),
                 ),
@@ -304,6 +359,8 @@ class DatabaseManager:
         full_name: Optional[str] = None,
         password_hash: Optional[str] = None,
         is_active: Optional[bool] = None,
+        wallet_address: Optional[str] = None,
+        private_key: Optional[str] = None,
     ) -> Optional[Officer]:
         fields: list[str] = []
         values: list[object] = []
@@ -316,6 +373,12 @@ class DatabaseManager:
         if is_active is not None:
             fields.append("is_active = ?")
             values.append(1 if is_active else 0)
+        if wallet_address is not None:
+            fields.append("wallet_address = ?")
+            values.append(wallet_address)
+        if private_key is not None:
+            fields.append("private_key = ?")
+            values.append(private_key)
         if not fields:
             return self.get_officer_by_username(username)
         values.append(utcnow().isoformat())
@@ -439,6 +502,54 @@ class DatabaseManager:
                 (status, now.isoformat()),
             )
         return ElectionState(status=status, updated_at=now)
+
+    # Chain-derived cache/index -------------------------------------------
+
+    @staticmethod
+    def _cache_timestamp(value: object, fallback: str) -> str:
+        if isinstance(value, str) and value:
+            return value
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return datetime.fromtimestamp(float(value), UTC).isoformat()
+        return fallback
+
+    def rebuild_chain_cache(self, state) -> dict[str, object]:
+        """Rebuild candidate/election cache tables from ledger state."""
+        now = utcnow().isoformat()
+        candidates = dict(getattr(state, "candidates", {}) or {})
+        tallies = dict(getattr(state, "tallies", {}) or {})
+        status = getattr(state, "election_status", "not_started")
+        with self.connection() as conn:
+            conn.execute("DELETE FROM candidates")
+            for candidate_id, candidate in candidates.items():
+                created = self._cache_timestamp(candidate.get("created_at"), now)
+                updated = self._cache_timestamp(candidate.get("updated_at"), created)
+                conn.execute(
+                    """
+                    INSERT INTO candidates (candidate_id, full_name, manifesto, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        candidate.get("candidate_id", candidate_id),
+                        candidate.get("full_name", ""),
+                        candidate.get("manifesto", ""),
+                        created,
+                        updated,
+                    ),
+                )
+            updated_at = self._cache_timestamp(
+                getattr(state, "election_updated_at", None), now
+            )
+            conn.execute(
+                "UPDATE election_state SET status = ?, updated_at = ? WHERE id = 1",
+                (status, updated_at),
+            )
+        return {
+            "candidates": len(candidates),
+            "election_status": status,
+            "voters": len(getattr(state, "voters", {}) or {}),
+            "tallies": tallies,
+        }
 
     # Audit logs -----------------------------------------------------------
 

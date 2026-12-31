@@ -2,7 +2,7 @@
 
 **Goal:** Turn this project into a deployable, multi-node blockchain voting system where the chain — not the Flask server — is the source of truth. No external chain, no web3, no `cryptography` package. Only Python stdlib (`hashlib`, `hmac`, `secrets`, `json`, `sqlite3`, `threading`, `http.client`, `urllib`, `socket`) + the existing Flask stack.
 
-**Status:** Phases 0–2 complete; ready for Phase 3. Check off tasks as they complete.
+**Status:** Phases 0–3 complete; ready for Phase 4. Check off tasks as they complete.
 
 ## Locked Decisions
 - **Node server:** Keep **Flask** for both the web app and the internal `/node/*` P2P endpoints.
@@ -73,12 +73,12 @@ Browser (existing UI)
 ## Phase 3 — Election Semantics On-Chain (2–3 days)
 | ID | Task | Done when |
 |---|---|---|
-| T3.1 | Move election-critical state into transactions: register_voter (commitment + wallet), add_candidate, election_start/pause/end | Ledger derives state purely from chain |
-| T3.2 | Vote tx: candidate_id + voter wallet signature; nullifier (`hash(wallet, election_id)`) for cross-fork double-vote prevention | One vote per voter enforced in replay and mempool |
-| T3.3 | Election state machine: only an active officer's key can start/pause/end or register voters; no votes outside `active`; candidates locked once started | State machine tests |
-| T3.4 | `VotingEngine` becomes an orchestrator: validate via ledger → **server signs vote tx** (voter session auth, server-held voter key) → submit to mempool → poll inclusion | No direct SQLite writes for votes |
-| T3.5 | Results & audit views computed from chain ledger; validator/officer/admin permissions tied to on-chain roles | Results match chain replay |
-| T3.6 | SQLite demoted to cache/index (users, sessions, lookup) with rebuild-from-chain command | `rebuild-index` CLI works |
+| T3.1 ✅ | Move election-critical state into transactions: register_voter (commitment + wallet), add_candidate, election_start/pause/end | Ledger derives state purely from chain |
+| T3.2 ✅ | Vote tx: candidate_id + voter wallet signature; nullifier (`hash(wallet, election_id)`) for cross-fork double-vote prevention | One vote per voter enforced in replay and mempool |
+| T3.3 ✅ | Election state machine: only an active officer's key can start/pause/end or register voters; no votes outside `active`; candidates locked once started | State machine tests |
+| T3.4 ✅ | `VotingEngine` becomes an orchestrator: validate via ledger → **server signs vote tx** (voter session auth, server-held voter key) → submit to mempool → poll inclusion | No direct SQLite writes for votes |
+| T3.5 ✅ | Results & audit views computed from chain ledger; validator/officer/admin permissions tied to on-chain roles | Results match chain replay |
+| T3.6 ✅ | SQLite demoted to cache/index (users, sessions, lookup) with rebuild-from-chain command | `rebuild-index` CLI works (`python manage.py rebuild-index`) |
 
 ## Phase 4 — API, CLI & Frontend Wiring (2 days)
 | ID | Task | Done when |
