@@ -14,6 +14,7 @@ import database as db_module
 DatabaseManager = db_module.DatabaseManager
 from routes import (
     admin_blueprint,
+    api_blueprint,
     blockchain_viewer_blueprint,
     node_blueprint,
     officer_blueprint,
@@ -96,6 +97,7 @@ def create_app() -> Flask:
     app.register_blueprint(officer_blueprint)
     app.register_blueprint(admin_blueprint)
     app.register_blueprint(node_blueprint)
+    app.register_blueprint(api_blueprint)
 
     if settings.peers or settings.miner_enabled:
         node_service.start()

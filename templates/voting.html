@@ -34,6 +34,19 @@
     <div class="alert success" id="vote-success"></div>
     <div class="alert error" id="vote-error"></div>
 
+    <!-- Vote transaction inclusion status -->
+    <div class="vote-status-panel" id="vote-status-panel" hidden>
+        <div class="vote-status-header">
+            <span class="vote-status-badge pending" id="vote-status-badge">PENDING</span>
+            <h3 id="vote-status-title">Vote transaction submitted</h3>
+        </div>
+        <p id="vote-status-message"></p>
+        <div class="vote-status-meta">
+            <span>Transaction ID</span>
+            <code id="vote-status-txid">—</code>
+        </div>
+    </div>
+
     <!-- Vote Form -->
     <div class="vote-form-container">
         <h2>✨ Cast Your Vote</h2>

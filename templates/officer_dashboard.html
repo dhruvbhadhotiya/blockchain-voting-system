@@ -35,10 +35,31 @@
             <p id="officer-election-state">—</p>
             <small id="officer-election-updated" class="muted">Last updated —</small>
         </div>
+        <div class="status-card">
+            <h3>Chain Height</h3>
+            <p id="officer-height">—</p>
+            <small id="officer-node-id" class="muted">Node —</small>
+        </div>
+        <div class="status-card">
+            <h3>Network Peers</h3>
+            <p id="officer-peers-count">—</p>
+            <small id="officer-miner-state" class="muted">Miner —</small>
+        </div>
+        <div class="status-card">
+            <h3>Difficulty</h3>
+            <p id="officer-difficulty">—</p>
+            <small id="officer-next-difficulty" class="muted">Next —</small>
+        </div>
+        <div class="status-card">
+            <h3>Cumulative Work</h3>
+            <p id="officer-work" class="work-value">—</p>
+            <small id="officer-tip" class="muted">Tip —</small>
+        </div>
     </section>
 
     <section class="card">
         <h2>⛏️ Mine Pending Transactions</h2>
+        <p class="lead">Mine all currently pending transactions into the next block.</p>
         <form id="mine-form">
             <label>
                 Minimum Transactions
@@ -46,6 +67,75 @@
             </label>
             <button type="submit">🚀 Trigger Mining</button>
         </form>
+    </section>
+
+    <section class="card" id="mempool-section">
+        <div class="card-header-row">
+            <div>
+                <h2>📥 Pending Mempool</h2>
+                <p class="lead">Validated transactions waiting to be included in the next block.</p>
+            </div>
+            <button type="button" class="officer-refresh-btn" id="refresh-mempool">🔄 Refresh</button>
+        </div>
+        <p id="officer-mempool-summary" class="muted">Loading mempool...</p>
+        <div class="table-wrapper">
+            <table class="table" aria-label="Pending mempool transactions">
+                <thead>
+                    <tr>
+                        <th scope="col">Transaction ID</th>
+                        <th scope="col">Type</th>
+                        <th scope="col">Details</th>
+                        <th scope="col">Sender</th>
+                        <th scope="col">Timestamp</th>
+                    </tr>
+                </thead>
+                <tbody id="officer-mempool-body">
+                    <tr class="no-data-row">
+                        <td colspan="5" class="no-data">Loading pending transactions...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card" id="network-section">
+        <div class="card-header-row">
+            <div>
+                <h2>🌐 Network Peers</h2>
+                <p class="lead">Configured peers and their latest gossip health.</p>
+            </div>
+            <button type="button" class="officer-refresh-btn" id="refresh-network">🔄 Refresh</button>
+        </div>
+        <p id="officer-node-summary" class="muted">Loading node status...</p>
+        <div class="table-wrapper">
+            <table class="table" aria-label="Network peers">
+                <thead>
+                    <tr>
+                        <th scope="col">Peer URL</th>
+                        <th scope="col">Node ID</th>
+                        <th scope="col">Health</th>
+                        <th scope="col">Failures</th>
+                        <th scope="col">Last Success</th>
+                        <th scope="col">Last Error</th>
+                    </tr>
+                </thead>
+                <tbody id="officer-peers-body">
+                    <tr class="no-data-row">
+                        <td colspan="6" class="no-data">Loading network peers...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card" id="audit-export-section">
+        <h2>📦 Export Chain Audit</h2>
+        <p class="lead">Download a verifiable snapshot of the committed chain. JSON includes blocks, validation, and ledger-derived election state. CSV contains one row per transaction with block details.</p>
+        <div class="export-actions">
+            <button type="button" class="export-btn" id="export-json">⬇️ Export JSON</button>
+            <button type="button" class="export-btn" id="export-csv">⬇️ Export CSV</button>
+        </div>
+        <p id="export-status" class="muted"></p>
     </section>
 
     <section class="card">

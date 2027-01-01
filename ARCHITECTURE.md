@@ -417,7 +417,7 @@ blockchain/
 routes/node_routes.py # Flask /node/* authenticated endpoints (Phase 2 ✓)
 routes/portal.py   # shared ledger/node/engine route helpers (Phase 3 ✓)
 voting_engine.py   # signed tx orchestrator over node/ledger (Phase 3 ✓)
-manage.py          # CLI incl. rebuild-index cache command (Phase 3 ✓)
+manage.py          # CLI: init, node-key, mine, validate, peers, rebuild-index, simulate-fork (Phase 4 ✓)
 config.py          # env-driven validated settings (Phase 0 ✓, node settings Phase 2 ✓)
 user_manager.py    # voter registration/auth with secp256k1 keys (Phases 2–3 ✓)
 officer_manager.py # multi-officer accounts with secp256k1 keys (Phases 0, 3 ✓)

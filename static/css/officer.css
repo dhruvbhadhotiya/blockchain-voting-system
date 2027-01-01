@@ -442,6 +442,117 @@
     }
 }
 
+/* Mempool, network and export additions */
+.officer-dashboard .muted {
+    color: #64748b;
+    font-size: 0.88rem;
+}
+
+.status-card p.work-value {
+    font-size: 1.5rem;
+    word-break: break-word;
+}
+
+.card-header-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.card-header-row .lead {
+    margin-bottom: 0.75rem;
+}
+
+.officer-refresh-btn,
+.export-btn {
+    padding: 0.85rem 1.4rem;
+    border-radius: 0.75rem;
+    font-weight: 700;
+    font-size: 0.9rem;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    border: 2px solid rgba(102, 126, 234, 0.35);
+    background: rgba(102, 126, 234, 0.08);
+    color: #4f46e5;
+}
+
+.officer-refresh-btn:hover,
+.export-btn:hover {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: #fff;
+    border-color: transparent;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 22px rgba(102, 126, 234, 0.35);
+}
+
+.export-actions {
+    display: flex;
+    gap: 0.85rem;
+    flex-wrap: wrap;
+    margin: 1rem 0 0.75rem;
+}
+
+.export-btn {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: #fff;
+    border-color: transparent;
+    box-shadow: 0 6px 20px rgba(102, 126, 234, 0.3);
+}
+
+.export-btn:hover {
+    box-shadow: 0 10px 30px rgba(102, 126, 234, 0.5);
+}
+
+#officer-mempool-body code,
+#officer-peers-body code {
+    display: inline-block;
+    max-width: 230px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+    white-space: nowrap;
+    color: #4338ca;
+    background: rgba(102, 126, 234, 0.08);
+    padding: 0.2rem 0.45rem;
+    border-radius: 0.4rem;
+}
+
+.peer-health {
+    display: inline-block;
+    padding: 0.25rem 0.65rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.peer-health.healthy {
+    background: rgba(34, 197, 94, 0.14);
+    color: #15803d;
+}
+
+.peer-health.degraded {
+    background: rgba(239, 68, 68, 0.14);
+    color: #b91c1c;
+}
+
+.peer-health.unknown {
+    background: rgba(100, 116, 139, 0.14);
+    color: #475569;
+}
+
+.tx-type-pill {
+    display: inline-block;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    background: rgba(118, 75, 162, 0.12);
+    color: #6d28d9;
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
 /* Responsive Design */
 @media (max-width: 768px) {
     .dashboard-header {
@@ -469,6 +580,20 @@
     }
     
     .control-buttons button {
+        width: 100%;
+    }
+
+    .card-header-row {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .export-actions {
+        flex-direction: column;
+    }
+
+    .export-btn,
+    .officer-refresh-btn {
         width: 100%;
     }
 }

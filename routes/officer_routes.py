@@ -1,12 +1,18 @@
 """Officer portal routes backed by the on-chain ledger (Phase 3)."""
 from __future__ import annotations
 
+import csv
+import io
+import json
+from datetime import UTC, datetime
 from http import HTTPStatus
 
-from flask import Blueprint, current_app, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, Response, current_app, jsonify, redirect, render_template, request, url_for
 
 from auth import AuthSession
 from auth.decorators import login_required, roles_required
+from blockchain.chain import ChainError, validate_chain
+from blockchain.serialization import serialize_block, serialize_transaction
 from voting_engine import GovernanceError
 
 from .portal import (
@@ -110,6 +116,7 @@ def officer_logout():
 def officer_dashboard():
     node = get_node()
     state = node.ledger_state()
+    status = node.status()
 
     return (
         jsonify(
@@ -118,10 +125,216 @@ def officer_dashboard():
                 "total_votes_cast": state.total_votes,
                 "pending_transactions": len(node.pending_transactions()),
                 "blockchain_valid": node.is_chain_valid(),
+                "height": status["height"],
+                "block_count": len(node.chain.blocks),
+                "tip_hash": status["tip_hash"],
+                "difficulty": status["difficulty"],
+                "next_difficulty": status["next_difficulty"],
+                "cumulative_work": status["cumulative_work"],
+                "mempool_size": status["mempool_size"],
+                "peer_count": status["peer_count"],
+                "peers": status["peers"],
+                "node_id": status["node_id"],
+                "network_id": status["network_id"],
+                "miner_enabled": status["miner_enabled"],
+                "running": status["running"],
             }
         ),
         HTTPStatus.OK,
     )
+
+
+@officer_blueprint.get("/mempool")
+@login_required
+@roles_required("officer")
+def officer_mempool():
+    node = get_node()
+    transactions = [
+        serialize_transaction(transaction)
+        for transaction in node.pending_transactions()
+    ]
+    return (
+        jsonify(
+            {
+                "size": len(transactions),
+                "next_height": node.chain.height + 1,
+                "transactions": transactions,
+            }
+        ),
+        HTTPStatus.OK,
+    )
+
+
+@officer_blueprint.get("/peers")
+@login_required
+@roles_required("officer")
+def officer_peers():
+    node = get_node()
+    payload = node.peers_payload()
+    payload["peer_count"] = len(payload.get("peers", []))
+    status = node.status()
+    payload["height"] = status["height"]
+    payload["running"] = status["running"]
+    payload["miner_enabled"] = status["miner_enabled"]
+    payload["network_id"] = status["network_id"]
+    return jsonify(payload), HTTPStatus.OK
+
+
+def _audit_export_payload(node) -> dict:
+    state = node.ledger_state()
+    blocks = list(node.chain.blocks)
+    serialized_blocks = []
+    running_work = 0
+    for block in blocks:
+        running_work += block.work
+        item = serialize_block(block)
+        item["work"] = block.work
+        item["cumulative_work"] = running_work
+        serialized_blocks.append(item)
+
+    valid = True
+    error = None
+    try:
+        validate_chain(blocks, node.chain.config, full=True)
+    except ChainError as exc:
+        valid = False
+        error = str(exc)
+
+    status = node.status()
+    status["chain_valid"] = valid
+    pending = [
+        serialize_transaction(transaction)
+        for transaction in node.pending_transactions()
+    ]
+    return {
+        "export_version": 1,
+        "exported_at": datetime.now(UTC).isoformat(),
+        "exported_by": AuthSession.current_user(),
+        "node": status,
+        "validation": {
+            "valid": valid,
+            "error": error,
+            "total_blocks": len(blocks),
+        },
+        "election": {
+            "state": election_state_payload(state),
+            "total_registered_voters": len(state.voters),
+            "total_votes_cast": state.total_votes,
+            "tallies": dict(state.tallies),
+            "candidates": candidates_from_state(state),
+            "officers": sorted(state.officers),
+            "nullifiers_count": len(state.nullifiers),
+        },
+        "blocks": serialized_blocks,
+        "mempool": {
+            "size": len(pending),
+            "transactions": pending,
+        },
+    }
+
+
+def _audit_export_csv(node) -> str:
+    columns = [
+        "block_height",
+        "block_hash",
+        "block_timestamp",
+        "block_merkle_root",
+        "block_difficulty",
+        "block_nonce",
+        "block_work",
+        "cumulative_work",
+        "tx_index",
+        "txid",
+        "tx_type",
+        "sender_address",
+        "tx_nonce",
+        "tx_timestamp",
+        "candidate_id",
+        "tx_payload_json",
+        "tx_signature",
+        "tx_valid_signature",
+    ]
+    output = io.StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=columns)
+    writer.writeheader()
+    running_work = 0
+    for block in node.chain.blocks:
+        running_work += block.work
+        base_row = {
+            "block_height": block.height,
+            "block_hash": block.hash,
+            "block_timestamp": block.timestamp,
+            "block_merkle_root": block.merkle_root,
+            "block_difficulty": block.difficulty,
+            "block_nonce": block.nonce,
+            "block_work": block.work,
+            "cumulative_work": running_work,
+        }
+        if not block.transactions:
+            writer.writerow(
+                {
+                    **base_row,
+                    "tx_index": "",
+                    "txid": "",
+                    "tx_type": "",
+                    "sender_address": "",
+                    "tx_nonce": "",
+                    "tx_timestamp": "",
+                    "candidate_id": "",
+                    "tx_payload_json": "",
+                    "tx_signature": "",
+                    "tx_valid_signature": "",
+                }
+            )
+            continue
+        for index, transaction in enumerate(block.transactions):
+            serialized = serialize_transaction(transaction)
+            payload = transaction.payload if isinstance(transaction.payload, dict) else {}
+            writer.writerow(
+                {
+                    **base_row,
+                    "tx_index": index,
+                    "txid": transaction.txid,
+                    "tx_type": transaction.type,
+                    "sender_address": serialized.get("sender_address", ""),
+                    "tx_nonce": transaction.nonce,
+                    "tx_timestamp": transaction.timestamp,
+                    "candidate_id": payload.get("candidate_id", ""),
+                    "tx_payload_json": json.dumps(
+                        payload, sort_keys=True, separators=(",", ":")
+                    ),
+                    "tx_signature": transaction.signature,
+                    "tx_valid_signature": str(transaction.verify_signature()).lower(),
+                }
+            )
+    return output.getvalue()
+
+
+@officer_blueprint.get("/audit/export")
+@login_required
+@roles_required("officer")
+def export_chain_audit():
+    export_format = (request.args.get("format") or "json").strip().lower()
+    if export_format not in {"json", "csv"}:
+        return (
+            jsonify({"error": "format must be 'json' or 'csv'"}),
+            HTTPStatus.BAD_REQUEST,
+        )
+    node = get_node()
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    if export_format == "json":
+        body = json.dumps(_audit_export_payload(node), indent=2, sort_keys=True)
+        filename = f"chain-audit-{stamp}.json"
+        mimetype = "application/json"
+    else:
+        body = _audit_export_csv(node)
+        filename = f"chain-audit-{stamp}.csv"
+        mimetype = "text/csv"
+    _audit("audit_export", f"Exported chain audit as {export_format.upper()}")
+    response = Response(body, mimetype=mimetype)
+    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @officer_blueprint.post("/election/control")

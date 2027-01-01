@@ -10,7 +10,10 @@
 <section class="blockchain-surface">
     <!-- Hero Section with Glass Effect -->
     <div class="blockchain-hero gradient-card">
-        <h1>🔗 Blockchain Explorer</h1>
+        <div class="hero-topline">
+            <h1>🔗 Blockchain Explorer</h1>
+            <span class="chain-valid-badge checking" id="chain-valid-badge" role="status">Checking chain…</span>
+        </div>
         <p class="lead">
             Explore the immutable voting ledger with advanced 3D visualization. 
             Every vote, every block, completely transparent and verifiable with cutting-edge technology.
@@ -35,8 +38,27 @@
                 <div class="stat-value" id="latest-block">—</div>
             </div>
             <div class="stat-chip">
-                <span class="stat-label">Total Votes</span>
+                <span class="stat-label">Total Transactions</span>
                 <div class="stat-value" id="total-transactions">—</div>
+            </div>
+            <div class="stat-chip">
+                <span class="stat-label">Node Status</span>
+                <div class="stat-value stat-value-small" id="node-status">—</div>
+                <span class="stat-caption" id="node-id-caption">Node —</span>
+            </div>
+            <div class="stat-chip">
+                <span class="stat-label">Difficulty</span>
+                <div class="stat-value" id="chain-difficulty">—</div>
+                <span class="stat-caption" id="next-difficulty-caption">Next —</span>
+            </div>
+            <div class="stat-chip">
+                <span class="stat-label">Cumulative Work</span>
+                <div class="stat-value stat-value-small" id="chain-work">—</div>
+                <span class="stat-caption" id="tip-caption">Tip —</span>
+            </div>
+            <div class="stat-chip">
+                <span class="stat-label">Network Peers</span>
+                <div class="stat-value" id="chain-peers">—</div>
             </div>
         </div>
     </div>
@@ -124,6 +146,34 @@
         </div>
     </div>
 
+    <!-- Mempool & Peers -->
+    <div class="explorer-network-grid">
+        <div class="card explorer-panel-card">
+            <div class="panel-heading">
+                <div>
+                    <h2>📥 Mempool</h2>
+                    <p class="panel-subtitle" id="mempool-summary">Loading pending transactions…</p>
+                </div>
+                <button type="button" class="panel-refresh-btn" id="refresh-network-data">Refresh</button>
+            </div>
+            <div id="mempool-list" class="compact-list">
+                <p class="compact-empty">Loading mempool…</p>
+            </div>
+        </div>
+
+        <div class="card explorer-panel-card">
+            <div class="panel-heading">
+                <div>
+                    <h2>🌐 Network Peers</h2>
+                    <p class="panel-subtitle" id="peers-summary">Loading peers…</p>
+                </div>
+            </div>
+            <div id="peers-list" class="compact-list">
+                <p class="compact-empty">Loading peers…</p>
+            </div>
+        </div>
+    </div>
+
     <!-- Chain Integrity Analysis -->
     <div class="card" id="chain-integrity-card" style="background: rgba(255,255,255,0.05); backdrop-filter: blur(15px); border: 1px solid rgba(255,255,255,0.1); border-radius: 1.25rem; padding: 2rem;">
         <h2 style="color: #fff; margin-bottom: 1.5rem;">🛡️ Chain Integrity Analysis</h2>
@@ -137,6 +187,28 @@
         <div id="integrity-issues" class="integrity-issues" style="margin-top: 1.5rem;"></div>
     </div>
 </section>
+
+<!-- Merkle Proof Drawer -->
+<div class="proof-backdrop" id="proof-backdrop" hidden></div>
+<aside class="proof-drawer" id="proof-drawer" aria-hidden="true" aria-labelledby="proof-title">
+    <div class="proof-drawer-header">
+        <div>
+            <p class="proof-eyebrow">Merkle inclusion proof</p>
+            <h2 id="proof-title">Transaction proof</h2>
+        </div>
+        <button type="button" class="proof-close" id="proof-close" aria-label="Close proof drawer">✕</button>
+    </div>
+    <div class="proof-drawer-body">
+        <div class="proof-status loading" id="proof-status">Loading proof…</div>
+        <p class="proof-message" id="proof-message"></p>
+        <dl class="proof-details" id="proof-details"></dl>
+        <div id="proof-steps-section" hidden>
+            <h3>Inclusion path</h3>
+            <ol class="proof-siblings" id="proof-siblings"></ol>
+            <p class="proof-hint">Combine the current digest with each sibling (left or right) using SHA-256 until the Merkle root is reached.</p>
+        </div>
+    </div>
+</aside>
 {% endblock %}
 {% block body_scripts %}
 <script src="{{ url_for('static', filename='js/blockchain_viewer.js') }}" defer></script>

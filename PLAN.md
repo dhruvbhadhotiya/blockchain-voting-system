@@ -2,7 +2,7 @@
 
 **Goal:** Turn this project into a deployable, multi-node blockchain voting system where the chain — not the Flask server — is the source of truth. No external chain, no web3, no `cryptography` package. Only Python stdlib (`hashlib`, `hmac`, `secrets`, `json`, `sqlite3`, `threading`, `http.client`, `urllib`, `socket`) + the existing Flask stack.
 
-**Status:** Phases 0–3 complete; ready for Phase 4. Check off tasks as they complete.
+**Status:** Phases 0–4 complete; ready for Phase 5. Check off tasks as they complete.
 
 ## Locked Decisions
 - **Node server:** Keep **Flask** for both the web app and the internal `/node/*` P2P endpoints.
@@ -83,11 +83,11 @@ Browser (existing UI)
 ## Phase 4 — API, CLI & Frontend Wiring (2 days)
 | ID | Task | Done when |
 |---|---|---|
-| T4.1 | REST endpoints: `/api/blocks`, `/api/blocks/<h>`, `/api/tx/<id>`, `/api/tx/<id>/proof`, `/api/mempool`, `/api/peers`, `/api/status`, `/api/validate` | Documented in `docs/API.md` |
-| T4.2 | Existing portals read chain data; convert vote submission to async (202) + poll tx status | Full voter flow works against 3-node cluster |
-| T4.3 | Blockchain viewer UI: node status, peers, mempool, difficulty, cumulative work, Merkle proof drawer, chain-valid badge | Visual test in browser |
-| T4.4 | Officer UI: pending mempool, mining control, network peers, export chain audit (JSON/CSV) | Works end-to-end |
-| T4.5 | CLI (`flask` commands or `manage.py`): `init`, `node-key`, `mine`, `validate`, `peers`, `rebuild-index`, `simulate-fork` | Commands documented |
+| T4.1 ✅ | REST endpoints: `/api/blocks`, `/api/blocks/<h>`, `/api/tx/<id>`, `/api/tx/<id>/proof`, `/api/mempool`, `/api/peers`, `/api/status`, `/api/validate` | Documented in `docs/API.md` |
+| T4.2 ✅ | Existing portals read chain data; convert vote submission to async (202) + poll tx status | Full voter flow works against 3-node cluster (`tests/test_phase4_api_cli.py`) |
+| T4.3 ✅ | Blockchain viewer UI: node status, peers, mempool, difficulty, cumulative work, Merkle proof drawer, chain-valid badge | Implemented in `templates/blockchain_viewer.html` + `static/js/blockchain_viewer.js`/`blockchain.css`; UI markers tested |
+| T4.4 ✅ | Officer UI: pending mempool, mining control, network peers, export chain audit (JSON/CSV) | Works end-to-end (`routes/officer_routes.py`, `static/js/officer.js`) |
+| T4.5 ✅ | CLI (`flask` commands or `manage.py`): `init`, `node-key`, `mine`, `validate`, `peers`, `rebuild-index`, `simulate-fork` | Commands documented in `docs/CLI.md`; tested in `tests/test_phase4_api_cli.py` |
 
 ## Phase 5 — Security & Production Hardening (2 days)
 | ID | Task | Done when |

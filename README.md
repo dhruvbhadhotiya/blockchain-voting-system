@@ -21,6 +21,7 @@ A secure, transparent, and tamper-proof voting system built with **pure Python b
 - [Project Structure](#-project-structure)
 - [Portals Overview](#-portals-overview)
 - [Blockchain Implementation](#-blockchain-implementation)
+- [Public API & Management CLI](#-public-api--management-cli)
 - [Security Features](#-security-features)
 - [Screenshots](#-screenshots)
 - [Testing](#-testing)
@@ -464,6 +465,40 @@ def validate_chain():
 - Changing any transaction recalculates hash
 - Breaks chain linkage
 - Detected immediately
+
+---
+
+## 🌐 Public API & Management CLI
+
+The Flask node exposes a public, read-only JSON API backed by the committed
+chain and mempool. Full response shapes are documented in
+[`docs/API.md`](docs/API.md).
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/status` | Node identity, height, tip, difficulty, work, peers, mempool size, chain validity |
+| `GET` | `/api/blocks?from=0&limit=100` | Blocks in height order with per-block and cumulative work |
+| `GET` | `/api/blocks/<height-or-hash>` | Single block by height or 64-character hash |
+| `GET` | `/api/tx/<txid>` | Transaction lookup with `pending`/`mined` status |
+| `GET` | `/api/tx/<txid>/proof` | Merkle inclusion proof (`409` while transaction is pending) |
+| `GET` | `/api/mempool` | Pending transactions waiting for the next block |
+| `GET` | `/api/peers` | Configured peers and gossip health |
+| `GET` | `/api/validate` | Full chain + ledger validation report |
+
+Management commands operate on the configured node storage; see
+[`docs/CLI.md`](docs/CLI.md) for details and output fields.
+
+```bash
+python manage.py init              # create chain, node key, SQLite schema/cache
+python manage.py node-key          # print public node identity
+python manage.py mine              # mine pending mempool transactions
+python manage.py validate          # validate chain structure + ledger replay
+python manage.py peers             # show configured peers and health
+python manage.py rebuild-index     # rebuild SQLite cache from the chain
+python manage.py simulate-fork     # temporary fork/reorg demonstration
+```
+
+Every command supports `--json`.
 
 ---
 
