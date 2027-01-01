@@ -85,6 +85,7 @@ def submit_vote():
         return jsonify({
             "message": "Vote submitted successfully",
             "status": result.status,
+            "txid": result.txid,
             "transaction": serialize_transaction(result.transaction),
             "pending_count": pending_count,
             "mined": result.mined,

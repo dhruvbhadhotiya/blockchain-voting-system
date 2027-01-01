@@ -10,6 +10,98 @@ document.addEventListener('DOMContentLoaded', () => {
     const pendingTableBody = document.querySelector('#pending-table tbody');
     const refreshButton = document.getElementById('refresh-pending');
     const voteButton = form.querySelector('button[type="submit"]');
+    const statusPanel = document.getElementById('vote-status-panel');
+    const statusBadge = document.getElementById('vote-status-badge');
+    const statusTitle = document.getElementById('vote-status-title');
+    const statusMessage = document.getElementById('vote-status-message');
+    const statusTxid = document.getElementById('vote-status-txid');
+
+    const POLL_INTERVAL_MS = 1500;
+    const POLL_TIMEOUT_MS = 60000;
+    let activePollToken = 0;
+
+    function updateVoteStatus(kind, title, message, txid) {
+        if (!statusPanel) return;
+        statusPanel.hidden = false;
+        statusBadge.className = `vote-status-badge ${kind}`;
+        statusBadge.textContent = kind === 'mined'
+            ? 'INCLUDED'
+            : kind === 'pending'
+                ? 'PENDING'
+                : kind.toUpperCase();
+        statusTitle.textContent = title;
+        statusMessage.textContent = message;
+        statusTxid.textContent = txid || '—';
+    }
+
+    function sleep(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    async function pollTransactionStatus(txid, candidateName) {
+        const token = ++activePollToken;
+        const startedAt = Date.now();
+
+        while (token === activePollToken && Date.now() - startedAt < POLL_TIMEOUT_MS) {
+            try {
+                const status = await window.apiRequest(`/voting/transactions/${encodeURIComponent(txid)}`);
+                if (token !== activePollToken) return;
+
+                if (status.status === 'mined') {
+                    const blockNumber = status.block_index ?? status.height;
+                    const message = `Vote for ${candidateName} is included in block #${blockNumber}.`;
+                    updateVoteStatus('mined', 'Vote included on-chain', message, txid);
+                    successAlert.textContent = `✅ ${message}`;
+                    successAlert.style.display = 'block';
+                    errorAlert.style.display = 'none';
+                    await fetchPending();
+                    return;
+                }
+
+                if (status.status === 'unknown') {
+                    const message = 'The transaction is no longer in the mempool or chain. Please check your vote status or contact an officer.';
+                    updateVoteStatus('warning', 'Transaction not found', message, txid);
+                    errorAlert.textContent = `⚠️ ${message}`;
+                    errorAlert.style.display = 'block';
+                    await fetchPending();
+                    return;
+                }
+
+                const elapsedSeconds = Math.floor((Date.now() - startedAt) / 1000);
+                updateVoteStatus(
+                    'pending',
+                    'Vote accepted — waiting for mining',
+                    `Vote for ${candidateName} is in the mempool and waiting for inclusion in a block (${elapsedSeconds}s elapsed).`,
+                    txid
+                );
+            } catch (error) {
+                if (token !== activePollToken) return;
+                if (error.status === 401 || error.status === 403 || error.status === 404) {
+                    updateVoteStatus(
+                        'error',
+                        'Unable to check transaction status',
+                        error.message || 'Status polling failed.',
+                        txid
+                    );
+                    return;
+                }
+                console.warn('Transaction status poll failed, retrying:', error);
+            }
+            await sleep(POLL_INTERVAL_MS);
+        }
+
+        if (token === activePollToken) {
+            updateVoteStatus(
+                'pending',
+                'Vote still pending',
+                `Vote for ${candidateName} is still waiting in the mempool. It will be included once a block is mined.`,
+                txid
+            );
+            successAlert.textContent = '✅ Vote submitted and waiting for block inclusion. The transaction remains in the mempool.';
+            successAlert.style.display = 'block';
+            await fetchPending();
+        }
+    }
 
     async function fetchCandidates() {
         try {
@@ -95,9 +187,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 
                 row.innerHTML = `
                     <td>${index + 1}</td>
-                    <td><strong>${transaction.candidate_id}</strong></td>
+                    <td><strong>${transaction.candidate_id || transaction.type}</strong></td>
                     <td>${formattedTime}</td>
-                    <td class="truncate" title="${transaction.vote_signature}">${transaction.vote_signature}</td>
+                    <td class="truncate" title="${transaction.vote_signature || transaction.signature || ''}">${transaction.vote_signature || transaction.signature || ''}</td>
                 `;
                 pendingTableBody.appendChild(row);
             });
@@ -124,6 +216,9 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        const selectedOption = candidateInput.options[candidateInput.selectedIndex];
+        const candidateName = selectedOption ? selectedOption.textContent : candidateId;
+
         // Disable button and show loading state
         voteButton.disabled = true;
         voteButton.textContent = '⏳ Submitting...';
@@ -134,17 +229,33 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: JSON.stringify({ candidate_id: candidateId })
             });
 
-            const selectedOption = candidateInput.options[candidateInput.selectedIndex];
-            const candidateName = selectedOption.textContent;
-            
-            successAlert.textContent = `✅ Vote submitted successfully for ${candidateName}! Your vote has been recorded on the blockchain.`;
-            successAlert.style.display = 'block';
-            errorAlert.style.display = 'none';
+            const txid = response.txid || (response.transaction && response.transaction.txid);
             candidateInput.value = '';
-            
-            // Refresh pending transactions
-            await fetchPending();
-            
+
+            if (response.mined) {
+                const blockNumber = response.block_index;
+                const message = `Vote for ${candidateName} is included in block #${blockNumber}.`;
+                updateVoteStatus('mined', 'Vote included on-chain', message, txid);
+                successAlert.textContent = `✅ ${message}`;
+                successAlert.style.display = 'block';
+                errorAlert.style.display = 'none';
+                await fetchPending();
+            } else {
+                updateVoteStatus(
+                    'pending',
+                    'Vote accepted — waiting for mining',
+                    `Vote for ${candidateName} has been signed and submitted to the mempool.`,
+                    txid
+                );
+                successAlert.textContent = `✅ Vote submitted for ${candidateName}. Waiting for block inclusion...`;
+                successAlert.style.display = 'block';
+                errorAlert.style.display = 'none';
+
+                // Refresh pending immediately, then poll inclusion status in the background.
+                await fetchPending();
+                pollTransactionStatus(txid, candidateName);
+            }
+
             // Scroll to success message
             successAlert.scrollIntoView({ behavior: 'smooth', block: 'center' });
         } catch (error) {
