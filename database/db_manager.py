@@ -242,6 +242,23 @@ class DatabaseManager:
             ).fetchone()
         return self._row_to_user(row)
 
+    def update_user_password(
+        self, registration_id: str, password_hash: str
+    ) -> Optional[User]:
+        with self.connection() as conn:
+            conn.execute(
+                """
+                UPDATE users
+                SET password_hash = ?, updated_at = ?
+                WHERE registration_id = ?
+                """,
+                (password_hash, utcnow().isoformat(), registration_id),
+            )
+            row = conn.execute(
+                "SELECT * FROM users WHERE registration_id = ?", (registration_id,)
+            ).fetchone()
+        return self._row_to_user(row)
+
     def get_user_by_field(self, field: str, value: str) -> Optional[User]:
         allowed = {
             "aadhaar_number",

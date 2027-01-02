@@ -7,6 +7,7 @@ from http import HTTPStatus
 from flask import Blueprint, current_app, jsonify, render_template, request, url_for
 
 from auth import AuthSession
+from demo_accounts import login_demo_accounts
 from user_manager import RegistrationError
 from voting_engine import VotingEngineError
 
@@ -32,7 +33,12 @@ def render_registration_form():
 
 @registration_blueprint.get("/login")
 def render_login_form():
-    return render_template("login.html")
+    demo_accounts = (
+        login_demo_accounts()
+        if current_app.config.get("DEMO_ACCOUNTS_ENABLED")
+        else []
+    )
+    return render_template("login.html", demo_accounts=demo_accounts)
 
 
 def _parse_date(value: str) -> date:

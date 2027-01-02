@@ -46,6 +46,7 @@ def _registration_payload() -> dict:
 @pytest.fixture()
 def app(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setenv("FLASK_SECRET_KEY", "test-secret")
+    monkeypatch.setenv("DEMO_ACCOUNTS", "false")
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "phase4.db"))
     monkeypatch.setenv("BLOCKCHAIN_PATH", str(tmp_path / "phase4-chain.json"))
     monkeypatch.setenv("NODE_DATA_DIR", str(tmp_path / "phase4-node"))

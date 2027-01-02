@@ -114,6 +114,7 @@ class Settings:
     session_timeout_minutes: int
     admin_username: str
     admin_password: str
+    demo_accounts_enabled: bool
     auto_mine_threshold: int
     backups_dir: Path
 
@@ -195,6 +196,10 @@ def load_settings(env_file: Path | str | None = ".env") -> Settings:
             "APP_ENV must be one of: development, testing, production"
         )
     is_production = environment == "production"
+    demo_accounts_enabled = (
+        environment in {"development", "testing"}
+        and _env_bool("DEMO_ACCOUNTS", default=True)
+    )
 
     raw_secret = os.getenv("FLASK_SECRET_KEY")
     secret_explicit = raw_secret is not None and raw_secret.strip() != ""
@@ -270,6 +275,7 @@ def load_settings(env_file: Path | str | None = ".env") -> Settings:
         session_timeout_minutes=_env_int("SESSION_TIMEOUT_MINUTES", 30),
         admin_username=os.getenv("ADMIN_USERNAME", "admin"),
         admin_password=admin_password,
+        demo_accounts_enabled=demo_accounts_enabled,
         auto_mine_threshold=_env_int("AUTO_MINE_THRESHOLD", 0),
         backups_dir=Path(os.getenv("BACKUP_DIR", "backups")),
         network_id=network_id,

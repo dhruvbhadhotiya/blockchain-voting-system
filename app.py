@@ -10,6 +10,7 @@ import time
 from auth import AuthSession
 from blockchain.node import NodeService
 from config import load_settings
+from demo_accounts import seed_demo_accounts
 import database as db_module
 DatabaseManager = db_module.DatabaseManager
 from routes import (
@@ -40,6 +41,7 @@ def create_app() -> Flask:
         SESSION_TIMEOUT_MINUTES=settings.session_timeout_minutes,
         ADMIN_USERNAME=settings.admin_username,
         ADMIN_PASSWORD=settings.admin_password,
+        DEMO_ACCOUNTS_ENABLED=settings.demo_accounts_enabled,
         AUTO_MINE_THRESHOLD=settings.auto_mine_threshold,
         BACKUP_DIR=settings.backups_dir,
         SECURITY_HEADERS=settings.security_headers,
@@ -74,6 +76,19 @@ def create_app() -> Flask:
         database_manager,
         auto_mine_threshold=settings.auto_mine_threshold,
     )
+
+    if settings.demo_accounts_enabled:
+        seeded = seed_demo_accounts(
+            database=database_manager,
+            officer_manager=officer_manager,
+            voting_engine=voting_engine,
+            node=node_service,
+        )
+        app.logger.info(
+            "Demo accounts enabled (created %s officer(s), %s voter(s) on-chain)",
+            seeded["officers"],
+            seeded["voters"],
+        )
 
     # Keep the SQLite cache and on-chain officer roles aligned with the chain.
     try:

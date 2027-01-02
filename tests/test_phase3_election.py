@@ -223,6 +223,7 @@ def _registration_payload() -> dict[str, str]:
 @pytest.fixture()
 def portal_app(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setenv("FLASK_SECRET_KEY", "test-secret")
+    monkeypatch.setenv("DEMO_ACCOUNTS", "false")
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / f"app-{uuid.uuid4().hex}.db"))
     monkeypatch.setenv("BLOCKCHAIN_PATH", str(tmp_path / f"chain-{uuid.uuid4().hex}.json"))
     monkeypatch.setenv("BACKUP_DIR", str(tmp_path / "backups"))

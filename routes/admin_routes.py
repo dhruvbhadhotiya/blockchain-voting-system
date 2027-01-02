@@ -11,6 +11,7 @@ from flask import Blueprint, current_app, jsonify, redirect, render_template, re
 
 from auth import AuthSession
 from auth.decorators import login_required, roles_required
+from demo_accounts import is_demo_admin
 from officer_manager import OfficerError
 from voting_engine import GovernanceError
 from utils.security import require_csrf_token
@@ -28,9 +29,13 @@ _ALLOWED_SETTINGS: dict[str, dict[str, int]] = {
 
 def _verify_credentials(username: str, password: str) -> bool:
     config = current_app.config
-    return (
+    if (
         username == config.get("ADMIN_USERNAME")
         and password == config.get("ADMIN_PASSWORD")
+    ):
+        return True
+    return bool(config.get("DEMO_ACCOUNTS_ENABLED")) and is_demo_admin(
+        username, password
     )
 
 

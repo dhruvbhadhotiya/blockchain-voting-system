@@ -13,6 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initializePasswordToggles();
     initializeRoleSelector();
     initializeFormEnhancements();
+    initializeDemoAccounts();
     
     // Add form submit listeners
     voterForm.addEventListener('submit', handleVoterLogin);
@@ -97,6 +98,78 @@ document.addEventListener('DOMContentLoaded', () => {
             input.addEventListener('input', () => {
                 clearInputError(input);
             });
+        });
+    }
+
+    function initializeDemoAccounts() {
+        const dataElement = document.getElementById('demo-accounts-data');
+        if (!dataElement) {
+            return;
+        }
+
+        let accounts = [];
+        try {
+            accounts = JSON.parse(dataElement.textContent || '[]');
+        } catch (error) {
+            console.error('Unable to parse demo accounts:', error);
+            return;
+        }
+
+        const cards = document.querySelectorAll('[data-demo-index]');
+        cards.forEach(card => {
+            card.addEventListener('click', () => {
+                const account = accounts[Number(card.dataset.demoIndex)];
+                if (!account) {
+                    return;
+                }
+
+                cards.forEach(item => item.classList.remove('is-selected'));
+                card.classList.add('is-selected');
+
+                if (account.role === 'voter') {
+                    fillFormFields(voterForm, {
+                        registration_id: account.registration_id,
+                        password: account.password,
+                        private_key: account.private_key
+                    });
+                    hideAlert('voter-error');
+                    showAlert(
+                        'voter-success',
+                        `Demo voter filled (${account.label}). Click "Login as Voter".`
+                    );
+                    voterForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    return;
+                }
+
+                const role = account.role === 'admin' ? 'admin' : 'officer';
+                const roleOption = document.querySelector(`.role-option[data-role="${role}"]`);
+                if (roleOption) {
+                    roleOption.click();
+                }
+                fillFormFields(portalForm, {
+                    username: account.username,
+                    password: account.password
+                });
+                hideAlert('portal-error');
+                showAlert(
+                    'portal-success',
+                    `Demo ${role} filled (${account.label}). Click "Login as ${role === 'admin' ? 'Administrator' : 'Officer'}".`
+                );
+                portalForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+        });
+    }
+
+    function fillFormFields(form, values) {
+        Object.entries(values).forEach(([name, value]) => {
+            const input = form.querySelector(`[name="${name}"]`);
+            if (!input) {
+                return;
+            }
+            input.value = value ?? '';
+            clearInputError(input);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
         });
     }
 

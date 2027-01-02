@@ -17,6 +17,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch):
         "FLASK_SECRET_KEY",
         "ADMIN_USERNAME",
         "ADMIN_PASSWORD",
+        "DEMO_ACCOUNTS",
         "SESSION_COOKIE_SECURE",
         "DATABASE_PATH",
         "BLOCKCHAIN_PATH",
@@ -125,6 +126,21 @@ def test_invalid_environment_rejected(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("APP_ENV", "staging")
     with pytest.raises(ConfigurationError, match="APP_ENV"):
         load_settings(env_file=None)
+
+
+def test_demo_accounts_enabled_by_default_outside_production(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    assert load_settings(env_file=None).demo_accounts_enabled is True
+    monkeypatch.setenv("APP_ENV", "testing")
+    assert load_settings(env_file=None).demo_accounts_enabled is True
+    monkeypatch.setenv("DEMO_ACCOUNTS", "false")
+    assert load_settings(env_file=None).demo_accounts_enabled is False
+
+
+def test_demo_accounts_never_enabled_in_production(monkeypatch: pytest.MonkeyPatch):
+    _set_production_env(monkeypatch, DEMO_ACCOUNTS="true")
+    assert load_settings(env_file=None).demo_accounts_enabled is False
 
 
 def test_node_settings_defaults_and_ephemeral_token(

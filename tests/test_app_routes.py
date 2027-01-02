@@ -46,6 +46,7 @@ def app(monkeypatch: pytest.MonkeyPatch, tmp_path: os.PathLike[str]):
     blockchain_path = tmp_dir / f"chain_{uuid.uuid4().hex}.json"
 
     monkeypatch.setenv("FLASK_SECRET_KEY", "test-secret")
+    monkeypatch.setenv("DEMO_ACCOUNTS", "false")
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setenv("BLOCKCHAIN_PATH", str(blockchain_path))
     monkeypatch.setenv("BACKUP_DIR", str(tmp_dir / "backups"))

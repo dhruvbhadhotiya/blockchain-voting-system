@@ -16,6 +16,7 @@ from blockchain.transaction import Transaction
 @pytest.fixture()
 def app(monkeypatch: pytest.MonkeyPatch, tmp_path):
     monkeypatch.setenv("APP_ENV", "testing")
+    monkeypatch.setenv("DEMO_ACCOUNTS", "false")
     monkeypatch.setenv("FLASK_SECRET_KEY", "test-secret")
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
     monkeypatch.setenv("BLOCKCHAIN_PATH", str(tmp_path / "data" / "blockchain.json"))

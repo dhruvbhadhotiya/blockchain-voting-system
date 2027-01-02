@@ -158,7 +158,7 @@ cp .env.example .env
 
 ### Step 5: Initialize Database
 ```bash
-python init_db.py
+python manage.py init
 ```
 
 ### Step 6: Run the Application
@@ -167,6 +167,23 @@ python app.py
 ```
 
 The application will start at `http://localhost:5000`
+
+### Demo Accounts (Development / Testing)
+
+When `APP_ENV` is `development` or `testing` (and `DEMO_ACCOUNTS` is not
+`false`), the app seeds demo accounts from the single source file
+[`demo_accounts.py`](demo_accounts.py) and shows click-to-fill demo credential
+cards on `/registration/login`. Demo credentials are never seeded or accepted
+in production.
+
+| Role | Username / Registration ID | Password |
+| --- | --- | --- |
+| Administrator | `demo_admin` | `DemoAdmin123!` |
+| Electoral Officer | `demo_officer` | `DemoOfficer123!` |
+| Voter | `VOTER-DEMO-0001` or `VOTER-DEMO-0002` | `DemoVoter123!` |
+
+Voter demo logins also use the fixed private keys shown on the login page.
+Set `DEMO_ACCOUNTS=false` to disable demo accounts locally.
 
 ---
 
